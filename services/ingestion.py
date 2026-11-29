@@ -355,8 +355,15 @@ class DocumentIngestionService:
         Removes figure captions, table labels, and ASCII formatting artifacts 
         so they do not distort sentence vector embeddings.
         """
-        text = re.sub(r"(?i)^(figure|fig\.|table|chart)\s+\d+[\d\.]*.*$", "", text, flags=re.MULTILINE)
-        text = re.sub(r"\r\n", "\n", text)
+        # Only a caption line goes: "Table 2. Profile of the respondents". A paragraph that STARTS with the table's name is the
+        # interpretation of the table ("Table 2 shows the bivariate correlations ... p = 0.088"), which theses put under every table;
+        # removing it hid whole Results paragraphs from the scan (2026-11-30).
+        caption = re.compile(r"(?i)^\s*(?:figure|fig\.|table|chart)\s+\d+[\d\.]*")
+        prose_verb = re.compile(r"(?i)\b(?:shows?|showed|shown|presents?|presented|reveals?|revealed|displays?|displayed|indicates?|"
+                                r"indicated|illustrates?|depicts?|summari[sz]e[sd]?|lists?|reports?|contains?|provides?|gives?|"
+                                r"describes?|compares?|demonstrates?|highlights?)\b")
+        text = "\n".join("" if caption.match(line) and len(line.split()) <= 30 and not prose_verb.search(line) else line
+                         for line in text.replace("\r\n", "\n").split("\n"))
         text = re.sub(r"\n{3,}", "\n\n", text)
         return text.strip()
         

@@ -26,6 +26,10 @@ OVERALL_POWER = float(os.getenv("OVERALL_POWER", "1"))  # 1 = plain average of t
 # A failed check still earns part of a point so the four categories do not all drop by the same step when one pair is weak:
 # a contradiction keeps this share of the point by severity; a loose link keeps its own rating for that category (under 0.5).
 CONTRADICTION_CREDIT = {"Critical": 0.0, "Moderate": 0.25, "Minor": 0.5}
+# What one verified problem costs its area, whatever the length of the paper (scoring-2026-11-30): each area starts at 100. Before, an
+# area was checks passed / checks made, so one Critical contradiction among 14 to 90 section pairs only lowered it to 93-99 and every
+# area looked perfect next to a capped overall score. The same quoted sentence found by several pairs is one problem, charged once.
+PROBLEM_COST = {"Critical": 30.0, "Moderate": 15.0, "Minor": 5.0}
 LOOSE_LINK_CREDIT = 1.0   # a missing transition is a writing tip, not a disagreement between parts: it keeps its point (scoring-2026-11-29.8)
 # The area a missing transition is recorded in: Logical Support, how one part leads to the next. It is recorded once, as a tip with a
 # linking sentence; since scoring-2026-11-29.8 it costs no point, because the score measures whether the parts agree, not style.
@@ -151,7 +155,7 @@ def overall_from(values, power=None):
 
 
 PERFECT_SHOWN_BELOW = 99.0   # the highest overall score a paper with any lost point can get (scoring-2026-11-29.6)
-SCORING_VERSION = "scoring-2026-11-29.9"   # numbers in words vs digits, and effect claims in correlational studies. Bump on every rule change.
+SCORING_VERSION = "scoring-2026-11-30"   # fixed cost per verified problem; p-values above 0.05 called significant. Bump on every rule change.
 # History: scoring-2026-11-28 (statuses, rulebook, caps), scoring-2026-11-29 (review below 0.95, missing transition 0.5,
 # area = average of the neighbour rate and the far-apart rate), scoring-2026-11-29.2 (area = points / checks),
 # scoring-2026-11-29.3 (missing link = whole pair rated below 0.5, costs 0.5 in Context, Operational and Logical only),
@@ -160,23 +164,25 @@ SCORING_VERSION = "scoring-2026-11-29.9"   # numbers in words vs digits, and eff
 # scoring-2026-11-29.6 (overall 100 only when every area is 100, else at most 99; a test statistic reported two ways is a Minor issue),
 # scoring-2026-11-29.7 (a missing link costs half a point in Logical Support only, not in Context and Operational too),
 # scoring-2026-11-29.8 (a missing link is a writing tip with a linking sentence and costs no point: the score is about agreement),
-# scoring-2026-11-29.9 (a number whose words and digits differ is Minor; an effect claimed in a correlational study is Moderate).
+# scoring-2026-11-29.9 (a number whose words and digits differ is Minor; an effect claimed in a correlational study is Moderate),
+# scoring-2026-11-30 (area = 100 minus a fixed cost per verified problem: Critical 30, Moderate 15, Minor 5; a result called
+# significant with p above 0.05 is Moderate; effect claims are also read in the abstract and conclusion without "this study").
 GRADED = ("Critical", "Moderate", "Minor")
 
 # What each grade means. A grade is decided by what the AI can QUOTE from the paper, never by the model's rating band.
 SEVERITY_RULEBOOK = {
     "Critical": ("Both sections are quoted and the two statements cannot both be true about the same study (for example a different "
-                 "sample size, design or answer to an objective), or the two sections are about different studies. Earns 0 of the point."),
+                 "sample size, design or answer to an objective), or the two sections are about different studies. Costs its area 30 points."),
     "Moderate": ("A specific claim, method, aim or figure is quoted from one section and is clearly inconsistent with, or unsupported by, "
-                 "what the other section says or promises. Earns 0.25 of the point."),
-    "Minor": "A small but real difference in a quoted figure, term or name between the two sections. Earns 0.5 of the point.",
+                 "what the other section says or promises. Costs its area 15 points."),
+    "Minor": "A small but real difference in a quoted figure, term or name between the two sections. Costs its area 5 points.",
     "None": ("No quotable inconsistency. A low model rating alone is not an inconsistency. A missing transition between neighbouring "
-             "sections is scored separately as a Minor loose link (0.5 of the point) with a linking sentence to add."),
+             "sections is a writing tip with a linking sentence to add, and costs nothing."),
 }
 
 # How one check (one pair judged for one category) earns its point.
 CHECK_RULES = {
-    "contradiction": "The AI quoted an inconsistency in this category; it earns the share its grade allows (Critical 0, Moderate 0.25, Minor 0.5).",
+    "contradiction": "An inconsistency was quoted in this category; it costs the area a fixed amount by grade (Critical 30, Moderate 15, Minor 5).",
     "pass_reviewed": "The AI reviewed the pair and found nothing it could quote in this category: full point.",
     "pass_model": "The model rated the pair 0.95 or more, so it counts as consistent without an AI review: full point.",
     "loose_link": ("The two neighbouring sections (each at least 40 words) are only loosely linked as a whole (overall model rating below 0.5) and no transition "
@@ -318,12 +324,29 @@ def manuscript_score(pairs, transitions=None):
                                "flow": {"items": 0, "passed": 0}, "cross": {"items": 0, "passed": 0, "pairs": 0, "groups": 0},
                                "basis": None, "limited": False, "estimated": 0, "baseline": None, "penalty": 0, "deductions": []}
             continue
-        earned = counts["flow"][2] + counts["cross"][2]
-        score = earned / total   # points earned / checks counted: every counted check weighs the same
-        share = 100 / total      # what one check is worth in this category
+        share = 100 / total      # what one check is worth when a check rests on an estimate
+        # Every verified problem costs PROBLEM_COST, counted once per quoted sentence (duplicates are "same_issue") but not merged into
+        # its far-apart group: grouping keeps many subsections from inflating the number of checks, which no longer sets the cost.
+        problems = [(p, e) for p in scored for e in [traces[id(p)][name]] if e["rule"] == "contradiction"]
+        deductions = []
+        for p, entry in problems:
+            cost = PROBLEM_COST.get(entry["severity"], 0.0)
+            entry["category_points_lost"] = cost
+            deductions.append({"order": p.get("order"), "section_a": p.get("section_a", ""), "section_b": p.get("section_b", ""),
+                               "severity": entry["severity"], "points": cost})
+        # A check the AI could not judge keeps the old proportional estimate: it is not a verified problem, so it costs only the share
+        # of the area the model's rating says it lost.
         for _, entry in flow_checks + cross_checks:
-            entry["category_points"] = round(entry["credit"] * share, 4)
-            entry["category_points_lost"] = round((1 - entry["credit"]) * share, 4)
+            if entry["rule"] != "contradiction":
+                entry["category_points_lost"] = round((1 - entry["credit"]) * share, 4)
+        for p in scored:
+            entry = traces[id(p)][name]
+            if entry.get("category_points_lost") is not None:
+                entry["category_points"] = round((share if entry["counted"] else 0) - entry["category_points_lost"], 4)
+        penalty = sum(d["points"] for d in deductions) + sum(e["category_points_lost"] for _, e in flow_checks + cross_checks
+                                                             if e["rule"] != "contradiction")
+        score = max(0.0, 100 - penalty) / 100
+        earned = counts["flow"][2] + counts["cross"][2]
         estimated = sum(e["status"] == "ai_failed" for _, e in flow_checks + cross_checks)
         breakdown[name] = {"score": round(score * 100, 2), "halves": False, "items": total,
                            "passed": counts["flow"][1] + counts["cross"][1],
@@ -336,9 +359,9 @@ def manuscript_score(pairs, transitions=None):
                                       "partial": sum(f["credit"] > 0 for f in failures),
                                       "zero": sum(f["credit"] == 0 for f in failures),
                                       "earned": round(counts["flow"][2] + counts["cross"][2], 2), "total": total},
-                           "basis": "points_over_checks",
+                           "basis": "fixed_cost",
                            "limited": total < MIN_HALF_CHECKS, "estimated": estimated,
-                           "baseline": None, "penalty": 0, "deductions": []}
+                           "baseline": 100, "penalty": round(penalty, 2), "deductions": deductions}
     applicable = [name for name, entry in breakdown.items() if entry["score"] != "N/A"]
     for p in pairs:
         checks = traces[id(p)]
@@ -1074,6 +1097,17 @@ _CAUSAL_CLAIM_RE = re.compile(r"\b(?:effects?\s+(?:of|on)|impacts?\s+(?:of|on)|a
 _THIS_STUDY_RE = re.compile(r"\b(?:this|the present|our)\s+(?:study|research|paper|thesis|capstone)\b|\bthe researchers\b|\bthis\s+study\b",
                             re.IGNORECASE)
 _NEGATED_RE = re.compile(r"\b(?:not|cannot|no|neither|nor|without)\b", re.IGNORECASE)
+# A sentence about other work ("Smith et al. (2020) found...", "previous studies show...") or a hedged one ("may affect", "future studies
+# should examine how...") is not this study's own claim.
+_OTHER_WORK_RE = re.compile(r"\bet al\b|\([^()]*\b(?:19|20)\d{2}[a-z]?\)|\b(?:previous|prior|earlier|past|other|recent|existing)\s+"
+                            r"(?:stud(?:y|ies)|research|literature|evidence)|\b(?:evidence|literature|research|studies)\s+"
+                            r"(?:indicates?|shows?|suggests?|reveals?)", re.IGNORECASE)
+_HEDGED_RE = re.compile(r"\b(?:may|might|could|should|would|future|recommend\w*|whether|how|if)\b", re.IGNORECASE)
+_STUDY_START_RE = re.compile(r"\b(?:this|the present|our|the)\s+(?:study|research|paper|thesis)\b|\bobjective\b|\baims?\b|\bpurpose\b",
+                             re.IGNORECASE)
+# The abstract and the conclusion speak for the study even without "this study" (2026-11-30: "a graduate's score on the licensure exam
+# has an impact on their success" and "BLEPT performance affects teaching performance", in a correlational study, were missed).
+OWN_CLAIM_ROLES = ("abstract", "conclusion")
 CLAIM_ROLES = ("abstract", "objectives", "conclusion", "introduction")   # where the study says what it set out to show, most visible first
 MAX_CAUSAL_CLAIMS = 2
 
@@ -1125,8 +1159,13 @@ def causal_claims(sections, roles):
         if role not in CLAIM_ROLES or len(claims) >= MAX_CAUSAL_CLAIMS:
             continue
         title = _title_line(section["text"]) if index == 0 else None
-        candidates = ([title] if title else []) + [sentence.strip() for line in section["text"].splitlines()
-                                                    for sentence in _SENTENCE_RE.split(line) if _THIS_STUDY_RE.search(sentence)]
+        sentences = [sentence.strip() for line in section["text"].splitlines() for sentence in _SENTENCE_RE.split(line) if sentence.strip()]
+        candidates = ([title] if title else []) + [sentence for sentence in sentences if _THIS_STUDY_RE.search(sentence)]
+        if role in OWN_CLAIM_ROLES:
+            # The abstract's opening sentences are background; its own claims start where it names the study or its aim.
+            start = next((i for i, sentence in enumerate(sentences) if _STUDY_START_RE.search(sentence)), 0) if role == "abstract" else 0
+            candidates += [sentence for sentence in sentences[start:]
+                           if not _OTHER_WORK_RE.search(sentence) and not _HEDGED_RE.search(sentence)]
         for sentence in candidates:
             if _CAUSAL_CLAIM_RE.search(sentence) and not _NEGATED_RE.search(sentence) and sentence in section["text"]:
                 claims.append((index, sentence))
@@ -1163,6 +1202,71 @@ def apply_causal_claim_conflicts(flow, sections, roles):
                 "category": "claims"})
         charge_dimension(explanation, "claim_support", "Moderate")
         pair["explanation"] = explanation
+
+
+# ---- A result called significant although its p-value is above 0.05 -------------------------------------------------------
+# 2026-11-30: "Self-awareness was significantly correlated with ... working status (t = 2.66, p = 0.088)". The sentence sits in one
+# section, so no pair check sees it. A sentence that calls results significant, lists a p-value above 0.05 and says nothing that
+# sets that result apart ("not", "but", "except"...) reports a non-significant result as significant.
+_SIGNIFICANT_RE = re.compile(r"\bsignificant(?:ly)?\b", re.IGNORECASE)
+_NOT_SIGNIFICANT_RE = re.compile(r"\b(?:not|no|non|in|un)[\s-]*significant|\b(?:nonsignificant|insignificant)\b|\b(?:not|no|except|but|"
+                                 r"however|whereas|while|although|though|neither|nor|only)\b|\bfailed\b|\bapproach\w*\b|\bmarginal\w*\b|"
+                                 r"\btrend\w*\b", re.IGNORECASE)
+_P_VALUE_RE = re.compile(r"\bp\s*(=|>|≥)\s*(0?\.\d+|1(?:\.0+)?)(?![\d.])", re.IGNORECASE)
+SIGNIFICANCE_LEVEL = 0.05
+# The item a p-value belongs to in a list: "working status (t = 2.66, p = 0.088)".
+_LIST_ITEM_RE = re.compile(r"(,\s*(?:and\s+)?|\bwith\s+)([^,();]+?)\s*\(([^()]*\bp\s*(?:=|>|≥)\s*[^()]*)\)")
+
+
+def significance_mismatches(text):
+    """[(sentence, p_text, revision or None)] for each sentence calling a result significant while one of its p-values is above 0.05."""
+    found = []
+    for line in (text or "").splitlines():
+        for sentence in _SENTENCE_RE.split(line):
+            sentence = sentence.strip()
+            if not _SIGNIFICANT_RE.search(sentence) or _NOT_SIGNIFICANT_RE.search(sentence):
+                continue
+            values = [(m.group(0), float(m.group(2))) for m in _P_VALUE_RE.finditer(sentence)]
+            bad = [(text_p, value) for text_p, value in values if value > SIGNIFICANCE_LEVEL]
+            if not bad:
+                continue
+            p_text = bad[0][0]
+            revision = None
+            item = next((m for m in _LIST_ITEM_RE.finditer(sentence) if p_text in m.group(3)), None)
+            if item is not None and len(values) > 1:
+                # Take the result out of the list of significant ones and report it on its own as not significant.
+                name, stats = item.group(2).strip(), item.group(3).strip()
+                joiner = "with " if item.group(1).strip() == "with" else ""
+                rest = sentence[item.end():].lstrip()
+                kept = sentence[:item.start()] + (" " + joiner if joiner else "") + (rest.lstrip(", ") if joiner else ", " + rest.lstrip(", "))
+                kept = re.sub(r"\s+,", ",", re.sub(r",\s*,", ",", kept)).replace(", .", ".").strip()
+                revision = f"{kept} {name[:1].upper()}{name[1:]} was not significant ({stats})."
+            elif len(values) == 1:
+                revision = _SIGNIFICANT_RE.sub(lambda m: "not " + m.group(0), sentence, count=1)
+            found.append((sentence, p_text, revision))
+    return found
+
+
+def apply_significance_conflicts(flow, sections):
+    """Adds a quoted Moderate finding in Numbers & data for each result called significant with a p-value above 0.05."""
+    for index, section in enumerate(sections):
+        for sentence, p_text, revision in significance_mismatches(section["text"]):
+            pair = _pair_with(flow, index)
+            if pair is None or sentence not in section["text"] or revision is None:
+                continue
+            explanation = pair["explanation"] or _empty_explanation()
+            if any(item.get("quote") == sentence for item in explanation["highlighted_inconsistencies"]):
+                continue
+            explanation["highlighted_inconsistencies"].append({
+                "section": section["name"], "quote": sentence, "what": "A result above p = 0.05 is called significant",
+                "why": f"The sentence calls the results significant, but it reports {p_text}, which is above the 0.05 level."})
+            explanation["recommendations"].append({
+                "section": section["name"], "original_sentence": sentence, "recommended_revision": revision, "kind": "edit",
+                "issue": f"{p_text} is above 0.05, so that result is not statistically significant. Report it as not significant.",
+                "category": "numeric"})
+            charge_dimension(explanation, "numeric_consistency", "Moderate")
+            pair["numeric_applicable"] = True
+            pair["explanation"] = explanation
 
 
 # ---- "different studies": three independent checks must agree --------------------------------------------------------
@@ -1410,6 +1514,7 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None):
         # can go on any pair of its section, so it takes one that holds no other finding.
         apply_causal_claim_conflicts(flow, sections, roles)   # "its effects on" in a correlational study
         apply_words_digits_conflicts(flow, sections)      # "one thousand ninety-three (1,081)": inside one section
+        apply_significance_conflicts(flow, sections)      # "significantly correlated ... (p = 0.088)": inside one section
         # Always run (one request): without it a pair rated very low that the AI cleared is scored from its rating alone and shows as
         # "estimated" (2026-11-29: skipped over budget, one pair lost about 0.7 of a point in three areas).
         await apply_subject_check(flow, sections)

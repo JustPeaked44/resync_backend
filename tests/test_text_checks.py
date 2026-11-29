@@ -98,3 +98,42 @@ def test_each_fixed_rule_finding_goes_on_its_own_pair():
     assert findings[2] == ["An effect is claimed, but the design can only show a relationship"]        # title vs methods
     assert findings[3] == ["A number is written two different ways"]                                   # a free neighbouring pair
     assert all(len(items) <= 1 for items in findings.values())
+
+
+# ---- scoring-2026-11-30 --------------------------------------------------------------------------------------------------
+def test_a_result_above_p_005_called_significant_is_found_and_reported_as_not_significant():
+    from services.v7_scan import significance_mismatches
+    listed = ("Self-awareness was significantly correlated with household income (F = 5.70, p = 0.004), working status (t = 2.66, "
+              "p = 0.088), online respect (r = 0.213, p < 0.001), and online civic engagement (r = 0.376, p < 0.001).")
+    (sentence, p_text, revision), = significance_mismatches(listed)
+    assert p_text == "p = 0.088"
+    assert "working status" not in revision.split(".")[0] and revision.endswith("Working status was not significant (t = 2.66, p = 0.088).")
+    assert significance_mismatches("Age was significantly related to stress (r = .21, p = .12).")[0][2] == \
+        "Age was not significantly related to stress (r = .21, p = .12)."
+    for fine in ("Age was not significantly related to stress (p = .12).", "Income was significant (p = 0.004) but age was not (p = 0.31).",
+                 "Sex was significantly related to anxiety (t = 3.1, p < 0.001).", "The trend approached significance (p = 0.06)."):
+        assert significance_mismatches(fine) == [], fine
+
+
+def test_an_effect_claim_in_the_abstract_or_conclusion_is_found_without_this_study():
+    """2026-11-30: "a graduate's score ... has an impact on their success" and "BLEPT performance affects teaching performance"."""
+    sections = [{"name": "abstract", "text": "Licensure results matter for schools. The study evaluated the quality of graduates. As a result, a "
+                                             "graduate's score on the licensure exam has an impact on their success in teaching."},
+                {"name": "methodology", "text": "This study used a descriptive cross-sectional correlational design with 2,680 teachers."},
+                {"name": "conclusion", "text": "The performance of graduates in the BLEPT affects performance in the first three years of teaching."}]
+    roles = {"abstract": "abstract", "methodology": "methodology", "conclusion": "conclusion"}
+    _, _, claims = causal_claims(sections, roles)
+    assert [sections[i]["name"] for i, _ in claims] == ["abstract", "conclusion"]
+    sections[0]["text"] = "Emerging evidence indicates that stress affects learning. The study evaluated the quality of graduates."
+    sections[2]["text"] = "Future studies should examine how licensure performance may affect teaching. Smith et al. (2020) found it affects pay."
+    assert causal_claims(sections, roles) is None   # background, other studies and hedged sentences are not this study's claim
+
+
+def test_a_paragraph_that_starts_with_the_table_name_is_kept_and_a_caption_is_removed():
+    from services.ingestion import DocumentIngestionService
+    text = ("Table 2. Bivariate correlations of the variables\n"
+            "Table 2 shows the bivariate correlations. Self-awareness was significantly correlated with income (p = 0.004).\n"
+            "Figure 1 Conceptual framework")
+    cleaned = DocumentIngestionService.strip_document_noise(text)
+    assert "Table 2 shows the bivariate correlations" in cleaned
+    assert "Bivariate correlations of the variables" not in cleaned and "Conceptual framework" not in cleaned

@@ -796,6 +796,8 @@ async def _execute_scan_pipeline(
     filename: Optional[str] = None,
 ) -> ScanResponse:
     """Run the v7 scan and persist the contract response."""
+    from services import scan_progress
+    scan_progress.mark(analysis_run_id, "reading")   # the progress bar follows the real steps (services/scan_progress.py)
     db_client = DatabasePersistenceService.get_client()
 
     # ------------------------------------------------------------------
@@ -860,6 +862,7 @@ async def _execute_scan_pipeline(
     # ------------------------------------------------------------------
     # Offloaded to a worker thread: these are CPU-bound and would otherwise
     # block the event loop, stalling concurrent status-poll requests.
+    scan_progress.mark(analysis_run_id, "parsing")
     if parse_result is None:
         parse_result = await asyncio.to_thread(
             ManuscriptParserService.parse_for_scan, raw_text, req.template_toc, source_records
@@ -905,8 +908,10 @@ async def _execute_scan_pipeline(
     full_check_task = _full_check.start(sections)
     try:
         # The model rates every pair of sections; section roles tell it which far-apart pairs should agree.
+        scan_progress.mark(analysis_run_id, "rating")
         ml_result = await asyncio.to_thread(ml_client.analyze_v7, [{**section, "role": section_roles.get(section["name"])} for section in sections])
         manuscript_flow = assemble_flow(sections, await _apply_pair_overrides(ml_result["pairs"], sections, pair_choices, section_roles))
+        scan_progress.mark(analysis_run_id, "ai", scan_progress.expected_ai_requests(len(manuscript_flow), len(sections)))
         added = pairing.user_added_pairs(pair_choices, sections, section_roles)
         for pair in manuscript_flow:
             pair["user_included"] = (pair["index_a"], pair["index_b"]) in added
@@ -915,6 +920,7 @@ async def _execute_scan_pipeline(
             asyncio.to_thread(ml_client.analyze_ai_text, {section["name"]: section["text"] for section in sections}),
         )
         citation_audit_result: Dict[str, Any] = await citation_task
+        scan_progress.mark(analysis_run_id, "scoring")
     except BaseException:
         citation_task.cancel()  # do not leave the audit running if the scan failed
         if full_check_task is not None:
@@ -966,6 +972,7 @@ async def _execute_scan_pipeline(
         },
     }
 
+    scan_progress.mark(analysis_run_id, "saving")
     preview_sections = manuscript_preview_sections(sections, parse_result)
     locate_recommendations(recommendations, preview_sections)   # paragraph numbers in the text the reader sees
     result = ScanResponse(
@@ -1098,6 +1105,7 @@ class ScanStatusResponse(BaseModel):
     result: Optional[Dict[str, Any]] = None
     status_message: Optional[str] = Field(default=None, description="Plain-language AI wait or busy notice while processing")
     status_message_level: Optional[str] = Field(default=None, description="info | wait, matching status_message")
+    progress: Optional[int] = Field(default=None, description="How far the running scan is, 0-99, from its real steps; null when unknown")
 
 
 async def _save_completed_result(result: ScanResponse) -> bool:
@@ -1175,6 +1183,8 @@ async def _run_scan_job(req, analysis_run_id, manuscript_id, credits_remaining, 
     finally:
         _log_scan_memory(analysis_run_id, "end")
         _active_scans.discard(analysis_run_id)
+        from services import scan_progress
+        scan_progress.clear(analysis_run_id)
 
 
 async def _sweep_interrupted():
@@ -1579,8 +1589,10 @@ async def get_scan_status(
         )
 
     level, message = scan_status_message(analysis_run_id)
+    from services import scan_progress
     return ScanStatusResponse(status="processing", analysis_run_id=analysis_run_id,
-                              elapsed_seconds=elapsed, status_message=message, status_message_level=level)
+                              elapsed_seconds=elapsed, status_message=message, status_message_level=level,
+                              progress=scan_progress.percent(analysis_run_id))
 
 
 @app.post("/api/scans/{scan_id}/discard", response_model=None, tags=["Scans"], summary="Delete a report the user has left")

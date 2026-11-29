@@ -1,6 +1,6 @@
 # How Resync scores a manuscript
 
-Scoring version: `scoring-2026-11-29.9` (stored in every report as `scoring.scoring_version`, and shown in the score explanation and in the PDF).
+Scoring version: `scoring-2026-11-30` (stored in every report as `scoring.scoring_version`, and shown in the score explanation and in the PDF).
 
 A report keeps the rules it was scored with. A report made with older rules says so ("Newer rules exist: scan again to use them"), so its numbers are never mistaken for the current rules. Bump `SCORING_VERSION` in `services/v7_scan.py` and `CURRENT_SCORING_VERSION` in the frontend (`src/screens/results/traceability.ts`) together on every rule change.
 
@@ -16,6 +16,7 @@ A report keeps the rules it was scored with. A report made with older rules says
 | `scoring-2026-11-29.7` | **A missing link costs in Logical Support only**, not in Context and Operational too. See section 19. |
 | `scoring-2026-11-29.8` | **A missing link is a writing tip and costs no point.** The score only drops when parts disagree. See section 20. |
 | `scoring-2026-11-29.9` | **Two fixed-rule checks:** a number written in words and digits that differ, and an effect claimed in a correlational study. See section 21. |
+| `scoring-2026-11-30` | **Area = 100 minus a fixed cost per verified problem** (Critical 30, Moderate 15, Minor 5), whatever the length of the paper. A result called significant with p above 0.05 is found. "Table 2 shows..." paragraphs are read again. See section 22. |
 The code is `manuscript_score`, `_check`, `enforce_severity`, `score_cap` and `scoring_summary` in `services/v7_scan.py`.
 How the pairs are chosen is in [PAIRING.md](PAIRING.md).
 
@@ -524,3 +525,53 @@ with", "affect" becomes "relate to"). None of the 18 saved test papers triggered
 the pair of the claim and the methods; a number written two ways goes on a pair of its section that holds no other finding
 (neighbouring pairs first). Before, both landed on Abstract ↔ Research Design and the card showed one finding's heading with the
 other's quotes.
+
+## 22. A fixed cost per problem, and what the test set showed (`scoring-2026-11-30`)
+
+**Why the scores looked like 100 for every paper.** An area was the checks that passed ÷ the checks made. A paper has 14 to 90 section
+pairs, so one Critical contradiction cost its area 1/14 to 1/90: the areas read 93 to 99 next to an overall score capped at 69, and a
+paper with one serious problem looked almost perfect area by area. On the planted-error test set (3 real Philippine papers, each with
+one copy per area that changes one sentence), every planted error was found, but each area only fell to about 93.
+
+**The rule now:** every area starts at 100, and every verified problem costs a fixed amount, however long the paper is
+(`PROBLEM_COST` in `services/v7_scan.py`):
+
+| Grade | Cost to its area |
+|---|---|
+| Critical | 30 |
+| Moderate | 15 |
+| Minor | 5 |
+
+- A problem is charged once: the same quoted sentence found by several pairs is one problem (`same_issue`, section 6).
+- Far-apart pairs are still grouped for the count of checks shown in "What we checked", but a problem inside a group costs even when
+  another pair represents the group: grouping only stopped many subsections from inflating the number of checks, which no longer
+  sets the cost.
+- A check the AI could not judge (`ai_failed`, `subject_not_checked`) is not a verified problem, so it keeps the old proportional
+  estimate: it costs the share of one check that the model's rating says it lost. A document of unrelated sections still scores low.
+- An area cannot go below 0. The overall score is still the average of the areas, rounded up, at most 99 when any area lost points,
+  and capped at 69 / 84 by a Critical / Moderate finding.
+- The report keeps `points` (earned / total) for "What we checked", and adds `penalty` and `deductions` (each problem and its cost).
+  The score explanation shows "100 − 30 (Critical) = 70%".
+
+Example: the planted aim mismatch in `comm_context` used to give Context 92.86; it now gives Context 70, and the overall is capped at 69.
+
+**Three more things the test set showed.**
+
+1. **Whole Results paragraphs were thrown away.** Ingestion removed every line starting with "Table" or "Figure" and a number, to
+   drop captions. Theses start the interpretation of each table that way ("Table 2 shows the bivariate correlations..."), so those
+   paragraphs, and the figures in them, never reached the scan. Now only a caption line goes: one of 30 words or fewer with no verb
+   such as shows, presents, reveals or indicates (`strip_document_noise` in `services/ingestion.py`).
+2. **A result above p = 0.05 called significant** (`apply_significance_conflicts`): "Self-awareness was significantly correlated
+   with ... working status (t = 2.66, p = 0.088)". A sentence that calls results significant, reports a p-value above 0.05 and says
+   nothing that sets that result apart ("not", "but", "except", "approached", "trend"...) is a **Moderate** issue in Numbers & data.
+   The fix moves that result out of the list and reports it as not significant.
+3. **Effect claims without "this study"**: the abstract (from the sentence naming the study or its aim) and the conclusion speak for
+   the study, so their sentences are read too: "a graduate's score on the licensure exam has an impact on their success" in a
+   correlational study is now found. Sentences about other work ("et al.", "(2020)", "previous studies") and hedged ones ("may",
+   "should", "future", "how", "whether") are left out.
+
+None of the new rules fired on the 30 other saved and test papers.
+
+**Progress bar.** The bar was a curve over time only, so a two-minute scan stood near 30% and then jumped to 100%. The status of a
+running scan now carries `progress` (0-99) from its real steps: reading 3, parsing 8, model rating 15, AI review 35 to 90 (moved by
+each AI request against the expected number), scoring 92, saving 97 (`services/scan_progress.py`).

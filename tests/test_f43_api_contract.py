@@ -73,4 +73,5 @@ def test_saved_scan_contract_matches_base(tmp_path):
             fixture = {'report':report, 'unlocked':unlocked, 'new':new}
             result = subprocess.run([sys.executable, '-c', RUNNER], cwd=root, env=env, input=json.dumps(fixture), capture_output=True, text=True, check=True)
             outputs.append(next(line.removeprefix('F43_RESULT=') for line in result.stdout.splitlines() if line.startswith('F43_RESULT=')))
-        assert outputs[0] == outputs[1]
+        # The one addition since the base: the optional "progress" field of a running scan (2026-11-30), which older clients ignore.
+        assert outputs[0] == outputs[1].replace(',\\"progress\\":null', '')

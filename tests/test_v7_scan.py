@@ -1,3 +1,4 @@
+import math
 import asyncio
 from services import v7_explain, v7_scan, gemini
 from services.v7_scan import (manuscript_score, assemble_flow, band, model_averages, explain_flow, merge_repeated_sections,
@@ -161,7 +162,7 @@ def test_checks_are_counted_per_pair_and_category_and_each_category_is_a_percent
              pair_for_score("Minor", "claim_support", order=3), pair_for_score("None", "none", order=4), pair_for_score(None, None, order=5)]
     score, breakdown = manuscript_score(pairs)
     assert {name: entry["score"] for name, entry in breakdown.items()} == {
-        "context_alignment": 100.0, "operational_alignment": 65.0, "evidence_consistency": 100.0, "logical_support": 90.0}
+        "context_alignment": 100.0, "operational_alignment": 55.0, "evidence_consistency": 100.0, "logical_support": 95.0}   # 100 - 30 - 15; 100 - 5
     operational = breakdown["operational_alignment"]
     assert (operational["items"], operational["passed"], operational["issues"]) == (5, 3, 2)
     assert [(f["reason"], f["severity"]) for f in operational["failures"]] == [("contradiction", "Critical"), ("contradiction", "Moderate")]   # traceable
@@ -171,7 +172,7 @@ def test_checks_are_counted_per_pair_and_category_and_each_category_is_a_percent
 def test_the_overall_is_the_average_of_the_category_percentages_rounded_up():
     pairs = [pair_for_score("Critical", "objectives_alignment", order=1), pair_for_score("None", "none", order=2), pair_for_score("None", "none", order=3)]
     score, breakdown = manuscript_score(pairs)
-    assert breakdown["context_alignment"]["score"] == 66.67 and breakdown["context_alignment"]["passed"] == 2
+    assert breakdown["context_alignment"]["score"] == 70.0 and breakdown["context_alignment"]["passed"] == 2   # 100 - 30
     assert manuscript_score([pair_for_score("None", "none", order=1)])[0] == 100.0   # exactly 100 stays 100
 
 
@@ -179,7 +180,7 @@ def test_a_category_with_no_applicable_pair_is_na_and_left_out_of_the_average():
     pairs = [pair_for_score("Moderate", "claim_support", numeric=False, order=1), pair_for_score("None", "none", numeric=False, order=2)]
     score, breakdown = manuscript_score(pairs)
     assert breakdown["evidence_consistency"]["score"] == "N/A" and breakdown["evidence_consistency"]["failures"] == []
-    assert breakdown["logical_support"]["score"] == 62.5
+    assert breakdown["logical_support"]["score"] == 85.0   # 100 - 15
 
 
 def test_a_loose_link_is_a_minor_issue_and_a_pair_the_ai_never_judged_keeps_its_rating():
@@ -447,8 +448,9 @@ def test_a_category_with_fewer_than_three_checks_is_marked_limited():
     one_miss_of_two = [pair_for_score(None, None, order=1, overall=0.4), pair_for_score("None", "none", order=2, overall=0.6)]
     far = [dict(pair_for_score("None", "none", order=n, overall=0.6), adjacent=False) for n in (3, 4, 5)]
     category = manuscript_score(one_miss_of_two + far)[1]["context_alignment"]
-    assert (category["flow"]["items"], category["cross"]["items"]) == (2, 3) and category["basis"] == "points_over_checks"
-    assert category["score"] == 88.0 and category["limited"] is False   # (0.4 + 1 + 3) / 5 checks; five checks are enough
+    assert (category["flow"]["items"], category["cross"]["items"]) == (2, 3) and category["basis"] == "fixed_cost"
+    # a check the AI could not judge keeps its proportional estimate: it lost 0.6 of one check in five (12 points)
+    assert category["score"] == 88.0 and category["limited"] is False
     few = manuscript_score(one_miss_of_two)[1]["context_alignment"]
     assert few["score"] == 70.0 and few["limited"] is True              # (0.4 + 1) / 2: one check moves this a lot
 
@@ -456,7 +458,7 @@ def test_a_category_with_fewer_than_three_checks_is_marked_limited():
 def test_a_category_with_only_one_kind_of_check_uses_that_kind_alone():
     flow_only = [pair_for_score("None", "none", order=n, overall=0.9) for n in (1, 2)]
     category = manuscript_score(flow_only)[1]["context_alignment"]
-    assert category["basis"] == "points_over_checks" and category["halves"] is False and category["score"] == 100.0
+    assert category["basis"] == "fixed_cost" and category["halves"] is False and category["score"] == 100.0
     chapters_only = [dict(pair_for_score("None", "none", order=n, overall=0.9), adjacent=False) for n in (1, 2, 3)]
     assert manuscript_score(chapters_only)[1]["context_alignment"]["score"] == 100.0
 
@@ -523,7 +525,8 @@ def test_the_same_sentence_reported_by_two_pairs_gives_one_finding_and_one_recom
 
 
 def test_the_points_shown_add_up_to_the_score():
-    """Every check is worth one point; a pass earns 1 and a failed check earns its credit. The score is made of exactly those points."""
+    """The checks and their points are still counted and shown; the score is 100 minus the fixed cost of each problem, and the points
+    each check shows add up to it (scoring-2026-11-30)."""
     def pair(order, adjacent, severity, rating):
         scores = {k: rating for k in ("overall_coherence", "objectives_alignment", "methodology_fit", "numeric_consistency", "claim_support")}
         return {"order": order, "section_a": "a", "section_b": "b", "adjacent": adjacent, "numeric_applicable": False, "scores": scores,
@@ -534,8 +537,9 @@ def test_the_points_shown_add_up_to_the_score():
     entry = breakdown["context_alignment"]
     assert entry["points"] == {"perfect": 3, "partial": 3, "zero": 1, "earned": 1.75 + 2.5, "total": 7}
     assert entry["flow"]["credit"] == 1 + 0 + 0.5 + 0.25 and entry["cross"]["credit"] == 2.5
-    # Option A: the score is exactly the points earned over the checks counted
-    assert entry["score"] == round((1.75 + 2.5) / 7 * 100, 2) == 60.71
+    # 100 - (Critical 30 + Minor 5 + Moderate 15 + Minor 5)
+    assert entry["score"] == 45.0 and entry["penalty"] == 55.0
+    assert math.isclose(sum(p["score_trace"]["checks"]["context_alignment"]["category_points"] for p in flow), 45.0, abs_tol=0.01)
 
 
 # ---- how complete the analysis was --------------------------------------------------------------------------------------
@@ -678,7 +682,7 @@ def test_finding_a_second_problem_on_a_pair_never_raises_a_score():
     overall, after = manuscript_score([pair])
     assert pair["severity"] == "Critical" and pair["explanation"]["also_failed"] == {"objectives_alignment": "Moderate"}
     assert after["context_alignment"] == before["context_alignment"]          # the first problem is still charged
-    assert after["evidence_consistency"]["score"] == 0 and overall < before_overall
+    assert after["evidence_consistency"]["score"] == 70.0 and overall < before_overall   # 100 - 30 for the Critical
 
 
 def test_one_quoted_sentence_is_charged_at_its_most_serious_grade():
@@ -687,7 +691,7 @@ def test_one_quoted_sentence_is_charged_at_its_most_serious_grade():
                  explanation={"highlighted_inconsistencies": quote})
     critical = dict(pair_for_score("Critical", "claim_support", order=2, overall=0.9), adjacent=False,
                     explanation={"highlighted_inconsistencies": quote})
-    assert manuscript_score([minor, critical])[1]["logical_support"]["score"] == 0
+    assert manuscript_score([minor, critical])[1]["logical_support"]["score"] == 70.0   # charged once, as the Critical: 100 - 30
 
 
 @pytest.mark.parametrize("rating, adjacent, shown", [(0.4, True, 1), (0.6, True, 0), (0.4, False, 0)])

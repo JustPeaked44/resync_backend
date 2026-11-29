@@ -36,13 +36,13 @@ def test_many_subsection_pairs_of_one_role_pair_count_once_at_their_lowest_score
     others = [p for p in flow[1:] if p is not worst]
     assert worst["score_trace"]["checks"]["operational_alignment"]["group"] == "Methodology vs Results"
     assert all(p["score_trace"]["checks"]["operational_alignment"]["represented_by"] == f"P{worst['order']}" for p in others)
-    assert operational["score"] == round((1 + 0.25) / 2 * 100, 2)
+    assert operational["score"] == 85.0                     # the one Moderate costs 15 (scoring-2026-11-30)
 
 
 def test_a_critical_contradiction_never_spills_over_into_the_other_categories():
     flow = [pair(1, 0, 1, severity="Critical", dimension="claim_support"), pair(2, 1, 2)]
     _, breakdown = manuscript_score(flow)
-    assert breakdown["logical_support"]["score"] == 50.0
+    assert breakdown["logical_support"]["score"] == 70.0   # 100 - 30
     assert breakdown["context_alignment"]["score"] == breakdown["operational_alignment"]["score"] == 100.0
     assert flow[0]["score_trace"]["checks"]["context_alignment"]["rule"] == "pass_reviewed"
 
@@ -99,8 +99,9 @@ def test_every_counted_check_shows_what_it_cost_and_the_costs_add_up():
     score, breakdown = manuscript_score(flow)
     lost = sum(p["score_trace"]["checks"]["context_alignment"].get("category_points_lost") or 0 for p in flow)
     assert round(100 - lost, 2) == breakdown["context_alignment"]["score"]
-    assert flow[2]["score_trace"]["checks"]["context_alignment"]["category_points_lost"] == 33.3333   # one of 3 checks: 100 / 3
-    assert flow[2]["score_trace"]["points_lost"] == 11.1111   # 33.33 points of one category / 3 applicable categories (no figures: Evidence is N/A)
+    assert flow[2]["score_trace"]["checks"]["context_alignment"]["category_points_lost"] == 30.0     # a Critical costs 30
+    assert flow[1]["score_trace"]["checks"]["context_alignment"]["category_points_lost"] == 5.0      # a Minor costs 5
+    assert flow[2]["score_trace"]["points_lost"] == 10.0   # 30 points of one category / 3 applicable categories (no figures: Evidence is N/A)
 
 
 def test_the_scoring_summary_counts_statuses_and_names_the_limitations():
@@ -174,35 +175,37 @@ def test_the_subject_check_safety_net_uses_the_same_overall_rating_as_the_subjec
 
 
 def test_one_verified_critical_finding_caps_the_overall_score_at_69():
-    """The worked example: one Critical design contradiction among many passing checks used to leave the paper at 99."""
+    """The worked example: one Critical design contradiction among many passing checks used to leave the paper at 99, and its area at
+    92.86. It now costs its area 30 points, and the cap still applies."""
     flow = [pair(n, n - 1, n) for n in range(1, 7)]
     flow += [pair(6 + n, 0, n + 1, (f"r{n}", "s"), severity="Critical" if n == 1 else "None",
                   dimension="methodology_fit" if n == 1 else "none") for n in range(1, 8)]
     score, breakdown = manuscript_score(flow)
-    assert breakdown["operational_alignment"]["score"] == round(12 / 13 * 100, 2)   # 12 points / 13 checks; the cap never changes it
+    assert breakdown["operational_alignment"]["score"] == 70.0   # 100 - 30; the cap never changes an area
     assert score == 69.0
     summary = scoring_summary(flow, breakdown)
     cap = summary["score_cap"]
-    assert cap["applied"] and cap["uncapped"] == 98.0 and cap["grade"] == "Critical" and cap["pairs"] == ["P7"]
-    assert cap["note"] == "Overall Score: 69% (Capped from 98% due to Critical finding in P7)"   # (100 + 92.86 + 100) / 3, rounded up; no figures, so Evidence is N/A
+    assert cap["applied"] and cap["uncapped"] == 90.0 and cap["grade"] == "Critical" and cap["pairs"] == ["P7"]
+    assert cap["note"] == "Overall Score: 69% (Capped from 90% due to Critical finding in P7)"   # (100 + 70 + 100) / 3; no figures, so Evidence is N/A
 
 
 def test_a_moderate_finding_caps_at_84_and_a_score_already_below_the_ceiling_is_kept():
     flow = [pair(1, 0, 1), pair(2, 1, 2), pair(3, 2, 3, severity="Moderate", dimension="claim_support")]
     score, breakdown = manuscript_score(flow)
     assert score == 84.0 and scoring_summary(flow, breakdown)["score_cap"]["note"].startswith("Overall Score: 84% (Capped from")
-    low = [pair(1, 0, 1, severity="Critical", dimension=d) for d in ("objectives_alignment",)] + [
-        pair(2, 1, 2, severity="Critical", dimension="methodology_fit"), pair(3, 2, 3, severity="Critical", dimension="claim_support")]
+    # three Criticals in each area: every area is 100 - 90 = 10, already far below the ceiling
+    dims = ("objectives_alignment", "methodology_fit", "claim_support")
+    low = [pair(n + 1, n, n + 1, severity="Critical", dimension=dims[n % 3]) for n in range(9)]
     score, breakdown = manuscript_score(low)
     cap = scoring_summary(low, breakdown)["score_cap"]
-    assert score == cap["uncapped"] < 69 and cap["applied"] is False and cap["pairs"] == ["P1", "P2", "P3"]
+    assert score == cap["uncapped"] == 10.0 and cap["applied"] is False and cap["pairs"] == [f"P{n}" for n in range(1, 10)]
     clean = [pair(1, 0, 1)]
     assert manuscript_score(clean)[0] == 100.0 and scoring_summary(clean, manuscript_score(clean)[1])["score_cap"]["grade"] is None
 
 
 def test_a_minor_finding_sets_no_ceiling():
     flow = [pair(1, 0, 1), pair(2, 1, 2, severity="Minor", dimension="claim_support")]
-    assert manuscript_score(flow)[0] == 92.0   # (100 + 100 + 75) / 3 = 91.67, rounded up: a Minor finding sets no ceiling
+    assert manuscript_score(flow)[0] == 99.0   # (100 + 100 + 95) / 3 = 98.33, rounded up: a Minor finding sets no ceiling
 
 
 
