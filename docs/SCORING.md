@@ -519,3 +519,8 @@ It is a **Moderate** issue in Logical Support (a claim the design cannot support
 score is capped at 84. At most 2 claims are reported (the title or objectives first, then the conclusion), because one wording mistake
 repeated in every chapter is one thing to fix. The fix rewords the claim as a relationship ("its effects on" becomes "its relationship
 with", "affect" becomes "relate to"). None of the 18 saved test papers triggered it.
+
+**Each finding on its own pair.** A finding is recorded on a pair, and the report shows one card per pair. The effect claim goes on
+the pair of the claim and the methods; a number written two ways goes on a pair of its section that holds no other finding
+(neighbouring pairs first). Before, both landed on Abstract ↔ Research Design and the card showed one finding's heading with the
+other's quotes.

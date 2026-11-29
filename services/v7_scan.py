@@ -1020,15 +1020,18 @@ def _empty_explanation():
             "reference_list": [], "bridges": []}
 
 
+def _has_finding(pair):
+    return bool(pair.get("explanation") and pair["explanation"].get("highlighted_inconsistencies"))
+
+
 def _pair_with(flow, index, other=None):
-    """The first rated pair that holds section `index` (and section `other`, when given): the pair a finding is recorded on."""
-    for pair in flow:
-        if pair["scores"]["overall_coherence"] is None:
-            continue
-        held = {pair["index_a"], pair["index_b"]}
-        if index in held and (other is None or other in held):
-            return pair
-    return None
+    """The rated pair a finding about section `index` (and section `other`, when given) is recorded on. A pair that already holds
+    another finding comes last: two unrelated findings on one pair were shown as one card, with the heading of one and the quotes of
+    the other (2026-11-29). Neighbouring pairs come first for a finding inside one section, where it is read in context."""
+    held = [pair for pair in flow if pair["scores"]["overall_coherence"] is not None
+            and index in (pair["index_a"], pair["index_b"]) and (other is None or other in (pair["index_a"], pair["index_b"]))]
+    held.sort(key=lambda pair: (_has_finding(pair), pair.get("adjacent", True) is False, pair.get("order") or 0))
+    return held[0] if held else None
 
 
 def apply_words_digits_conflicts(flow, sections):
@@ -1403,8 +1406,10 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None):
         await VerdictCache.save_many({keys[pair["order"]]: pair["explanation"] for pair in decided})
         apply_figure_conflicts(flow, sections)
         apply_stat_conflicts(flow, sections)
-        apply_words_digits_conflicts(flow, sections)      # "one thousand ninety-three (1,081)": inside one section
+        # The effect claim first: it needs the one pair that holds both the claim and the methods, while a number written two ways
+        # can go on any pair of its section, so it takes one that holds no other finding.
         apply_causal_claim_conflicts(flow, sections, roles)   # "its effects on" in a correlational study
+        apply_words_digits_conflicts(flow, sections)      # "one thousand ninety-three (1,081)": inside one section
         # Always run (one request): without it a pair rated very low that the AI cleared is scored from its rating alone and shows as
         # "estimated" (2026-11-29: skipped over budget, one pair lost about 0.7 of a point in three areas).
         await apply_subject_check(flow, sections)

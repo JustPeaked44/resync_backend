@@ -83,3 +83,18 @@ def test_at_most_two_effect_claims_are_reported_most_visible_first():
     roles["objectives"] = "objectives"
     method, _, claims = causal_claims(sections, roles)
     assert method == 1 and [sections[i]["name"] for i, _ in claims] == ["abstract", "objectives"]
+
+
+def test_each_fixed_rule_finding_goes_on_its_own_pair():
+    """2026-11-29: the number written two ways and the effect claim in the title were both put on Abstract <-> Research Design, and
+    the card showed the number's heading with the title's quote."""
+    sections, roles = nursing(design=DESIGN + " The total population was one thousand ninety-three (1,081) students.")
+    sections.insert(1, {"name": "significance", "text": "This study helps nursing instructors and students."})
+    roles["significance"] = "introduction"
+    flow = [pair(1, 0, 1), pair(2, 0, 2), pair(3, 1, 2), pair(4, 2, 3)]   # abstract-significance, abstract-design, significance-design, design-summary
+    apply_causal_claim_conflicts(flow, sections, roles)
+    apply_words_digits_conflicts(flow, sections)
+    findings = {p["order"]: [item["what"] for item in (p["explanation"] or {}).get("highlighted_inconsistencies", [])] for p in flow}
+    assert findings[2] == ["An effect is claimed, but the design can only show a relationship"]        # title vs methods
+    assert findings[3] == ["A number is written two different ways"]                                   # a free neighbouring pair
+    assert all(len(items) <= 1 for items in findings.values())
