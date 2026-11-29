@@ -1,6 +1,6 @@
 # How Resync scores a manuscript
 
-Scoring version: `scoring-2026-11-29.8` (stored in every report as `scoring.scoring_version`, and shown in the score explanation and in the PDF).
+Scoring version: `scoring-2026-11-29.9` (stored in every report as `scoring.scoring_version`, and shown in the score explanation and in the PDF).
 
 A report keeps the rules it was scored with. A report made with older rules says so ("Newer rules exist: scan again to use them"), so its numbers are never mistaken for the current rules. Bump `SCORING_VERSION` in `services/v7_scan.py` and `CURRENT_SCORING_VERSION` in the frontend (`src/screens/results/traceability.ts`) together on every rule change.
 
@@ -15,6 +15,7 @@ A report keeps the rules it was scored with. A report made with older rules says
 | `scoring-2026-11-29.6` | **100 only when nothing lost a point**, and **reported statistics are compared**. See section 17. |
 | `scoring-2026-11-29.7` | **A missing link costs in Logical Support only**, not in Context and Operational too. See section 19. |
 | `scoring-2026-11-29.8` | **A missing link is a writing tip and costs no point.** The score only drops when parts disagree. See section 20. |
+| `scoring-2026-11-29.9` | **Two fixed-rule checks:** a number written in words and digits that differ, and an effect claimed in a correlational study. See section 21. |
 The code is `manuscript_score`, `_check`, `enforce_severity`, `score_cap` and `scoring_summary` in `services/v7_scan.py`.
 How the pairs are chosen is in [PAIRING.md](PAIRING.md).
 
@@ -489,3 +490,32 @@ number or statistic reported two ways, unrelated text the same-study check did n
 
 On the nursing thesis of section 19 every area is now 100, and the overall score is 100 (nothing lost a point; the two linking
 sentences are still suggested).
+
+## 21. Two mistakes the AI review missed, now found by fixed rules (`scoring-2026-11-29.9`)
+
+The nursing thesis of sections 19 and 20 scored 100, but a manual reading found two real mistakes. The AI pair review did not report
+them, so they are now found by fixed rules (no AI), like the headcount and statistics checks. They run on every scan, after the AI
+review, so a reused (cached) review never hides them.
+
+**1. A number written in words and in digits that differ** (`apply_words_digits_conflicts`). Theses write numbers twice, as in "two
+hundred ninety-two (292)". The thesis said "one thousand ninety-three (1,081) students"; Slovin's formula gives its 292 sample only from
+1,081, so the words were wrong. Both numbers are in one sentence of one section, which the section-pair checks cannot see, so every
+section is read for it. A mismatch is a **Minor** issue in Numbers & data, recorded on the first pair that holds the section. The fix keeps
+the digits (what the calculations use) and rewrites the words, and asks the student to check which is right. Words that are not one
+well-formed number ("four three") are ignored. On the 18 saved test papers and the thesis, 36 numbers written both ways agreed and the
+one mismatch was the real one.
+
+**2. An effect claimed in a correlational study** (`apply_causal_claim_conflicts`). A correlational design shows that two things are
+related, not that one causes the other. The thesis title said "Leadership Styles ... and its Effects on the Learning Engagement" and the
+summary "how instructors' leadership styles affect students' learning engagement", while the methods said "descriptive-correlational"
+and the conclusion "the weak relationship did not establish causation". The rule fires when:
+
+- a methodology section says **correlational**, and no methodology section describes an experiment (experimental, quasi-experimental,
+  randomized, pre-test/post-test, control or treatment group); and
+- the title (the first line of the first section, in capitals) or a sentence about **this study** in the abstract, objectives,
+  conclusion or introduction says "effect(s) of/on", "impact(s) of/on", "affect(s)" or "affected", and is not negated ("did not").
+
+It is a **Moderate** issue in Logical Support (a claim the design cannot support), quoting the claim and the methods sentence, so the
+score is capped at 84. At most 2 claims are reported (the title or objectives first, then the conclusion), because one wording mistake
+repeated in every chapter is one thing to fix. The fix rewords the claim as a relationship ("its effects on" becomes "its relationship
+with", "affect" becomes "relate to"). None of the 18 saved test papers triggered it.

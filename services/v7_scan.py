@@ -151,7 +151,7 @@ def overall_from(values, power=None):
 
 
 PERFECT_SHOWN_BELOW = 99.0   # the highest overall score a paper with any lost point can get (scoring-2026-11-29.6)
-SCORING_VERSION = "scoring-2026-11-29.8"   # a missing link is a writing tip and costs no point. Bump on every rule change.
+SCORING_VERSION = "scoring-2026-11-29.9"   # numbers in words vs digits, and effect claims in correlational studies. Bump on every rule change.
 # History: scoring-2026-11-28 (statuses, rulebook, caps), scoring-2026-11-29 (review below 0.95, missing transition 0.5,
 # area = average of the neighbour rate and the far-apart rate), scoring-2026-11-29.2 (area = points / checks),
 # scoring-2026-11-29.3 (missing link = whole pair rated below 0.5, costs 0.5 in Context, Operational and Logical only),
@@ -159,7 +159,8 @@ SCORING_VERSION = "scoring-2026-11-29.8"   # a missing link is a writing tip and
 # scoring-2026-11-29.5 (a pair with a part under 40 words the AI cleared keeps its point: the low-rating safety net does not apply),
 # scoring-2026-11-29.6 (overall 100 only when every area is 100, else at most 99; a test statistic reported two ways is a Minor issue),
 # scoring-2026-11-29.7 (a missing link costs half a point in Logical Support only, not in Context and Operational too),
-# scoring-2026-11-29.8 (a missing link is a writing tip with a linking sentence and costs no point: the score is about agreement).
+# scoring-2026-11-29.8 (a missing link is a writing tip with a linking sentence and costs no point: the score is about agreement),
+# scoring-2026-11-29.9 (a number whose words and digits differ is Minor; an effect claimed in a correlational study is Moderate).
 GRADED = ("Critical", "Moderate", "Minor")
 
 # What each grade means. A grade is decided by what the AI can QUOTE from the paper, never by the model's rating band.
@@ -928,6 +929,239 @@ def apply_stat_conflicts(flow, sections):
         pair["explanation"] = explanation
 
 
+# ---- A number written in words and in digits that disagree ----------------------------------------------------------------
+# Theses often write a number twice: "two hundred ninety-two (292) respondents". When the words and the digits differ, one of them
+# is wrong (2026-11-29: "one thousand ninety-three (1,081) students"; Slovin's formula gives the 292 sample only from 1,081). The
+# section-pair checks cannot see it, because both numbers sit in one sentence of one section, so every section is read for it.
+_UNITS = {word: value for value, word in enumerate(
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split())}
+_TENS = {word: (index + 2) * 10 for index, word in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split())}
+_SCALES = {"hundred": 100, "thousand": 1000, "million": 1_000_000}
+_NUMBER_WORD = "|".join(sorted([*_UNITS, *_TENS, *_SCALES], key=len, reverse=True))
+_WORDS_DIGITS_RE = re.compile(rf"\b((?:(?:{_NUMBER_WORD})(?:[\s-]+(?:and[\s-]+)?))*(?:{_NUMBER_WORD}))\s*\(\s*(\d{{1,3}}(?:,\d{{3}})+|\d+)\s*\)",
+                              re.IGNORECASE)
+
+
+def words_to_number(words):
+    """The number a run of English number words means ("one thousand ninety-three" -> 1093), or None when the words are not one
+    well-formed number ("four three" is two numbers, not one)."""
+    total = current = 0
+    last = None   # the kind of the previous word: unit, tens or scale
+    for word in re.split(r"[\s-]+", words.lower().strip()):
+        if word == "and" or not word:
+            continue
+        if word in _UNITS:
+            if last == "unit" or (last == "tens" and current % 10):
+                return None
+            current += _UNITS[word]
+            last = "unit"
+        elif word in _TENS:
+            if last in ("unit", "tens"):
+                return None
+            current += _TENS[word]
+            last = "tens"
+        elif word == "hundred":
+            if last not in ("unit",) or current >= 100:
+                return None
+            current *= 100
+            last = "scale"
+        elif word in _SCALES:
+            if last is None:
+                return None
+            total += current * _SCALES[word]
+            current = 0
+            last = "scale"
+        else:
+            return None
+    return total + current if last else None
+
+
+def number_to_words(number):
+    """1081 -> "one thousand eighty-one", the way theses write it (no "and")."""
+    if number == 0:
+        return "zero"
+    names = {value: word for word, value in _UNITS.items()} | {value: word for word, value in _TENS.items()}
+
+    def below_thousand(n):
+        parts = []
+        if n >= 100:
+            parts.append(f"{names[n // 100]} hundred")
+            n %= 100
+        if n >= 20:
+            parts.append(names[n // 10 * 10] + (f"-{names[n % 10]}" if n % 10 else ""))
+        elif n:
+            parts.append(names[n])
+        return " ".join(parts)
+
+    parts = []
+    for scale, word in ((1_000_000, "million"), (1000, "thousand"), (1, "")):
+        if number >= scale:
+            parts.append((below_thousand(number // scale) + (f" {word}" if word else "")).strip())
+            number %= scale
+    return " ".join(parts)
+
+
+def words_digits_mismatches(text):
+    """[(sentence, words, words_value, digits, digits_value)] for every number written in words and in digits that disagree."""
+    found = []
+    for line in (text or "").splitlines():
+        for sentence in _SENTENCE_RE.split(line):
+            for match in _WORDS_DIGITS_RE.finditer(sentence):
+                words = re.sub(r"^(?:and[\s-]+)+", "", match.group(1), flags=re.IGNORECASE)
+                value, digits = words_to_number(words), match.group(2)
+                if value is not None and value != int(digits.replace(",", "")):
+                    found.append((sentence.strip(), words, value, digits, int(digits.replace(",", ""))))
+    return found
+
+
+def _empty_explanation():
+    return {"severity": "None", "failed_dimension": "none", "coherence_scores": {}, "link_summary": "",
+            "comparison": {"a_says": "", "b_says": ""}, "highlighted_inconsistencies": [], "recommendations": [],
+            "reference_list": [], "bridges": []}
+
+
+def _pair_with(flow, index, other=None):
+    """The first rated pair that holds section `index` (and section `other`, when given): the pair a finding is recorded on."""
+    for pair in flow:
+        if pair["scores"]["overall_coherence"] is None:
+            continue
+        held = {pair["index_a"], pair["index_b"]}
+        if index in held and (other is None or other in held):
+            return pair
+    return None
+
+
+def apply_words_digits_conflicts(flow, sections):
+    """Adds a quoted Minor finding in Numbers & data for every number whose words and digits disagree. The digits are kept as the
+    likely correct value (they are what the calculations use) and the fix rewrites the words to match; the student is asked to
+    check which one is right."""
+    for index, section in enumerate(sections):
+        for sentence, words, value, digits, digits_value in words_digits_mismatches(section["text"]):
+            pair = _pair_with(flow, index)
+            if pair is None or sentence not in section["text"]:
+                continue
+            explanation = pair["explanation"] or _empty_explanation()
+            if any(item.get("quote") == sentence for item in explanation["highlighted_inconsistencies"]):
+                continue
+            fixed = sentence.replace(words, number_to_words(digits_value), 1)
+            if words[:1].isupper():
+                fixed = sentence.replace(words, number_to_words(digits_value).capitalize(), 1)
+            explanation["highlighted_inconsistencies"].append({
+                "section": section["name"], "quote": sentence, "what": "A number is written two different ways",
+                "why": f'The words say {value:,} ("{words}") but the digits say {digits}.'})
+            explanation["recommendations"].append({
+                "section": section["name"], "original_sentence": sentence, "recommended_revision": fixed, "kind": "edit",
+                "issue": (f'"{words}" means {value:,}, but the digits in brackets say {digits}. Check which is correct and make the words '
+                          f"and the digits the same."),
+                "category": "numeric"})
+            charge_dimension(explanation, "numeric_consistency", "Minor")
+            pair["numeric_applicable"] = True
+            pair["explanation"] = explanation
+
+
+# ---- A cause-and-effect claim in a correlational study ---------------------------------------------------------------------
+# A correlational design shows that two things are related, not that one causes the other (2026-11-29: the title said "Leadership
+# Styles ... and its Effects on the Learning Engagement" and the summary "how instructors' leadership styles affect students'
+# engagement", while the conclusion said "the weak relationship did not establish causation"). The methods and the claim are
+# usually in parts the AI reviews separately, so the wording is compared directly.
+_CORRELATIONAL_RE = re.compile(r"\bcorrelational\b", re.IGNORECASE)
+_CAUSAL_DESIGN_RE = re.compile(r"\b(?:quasi[- ]?experiment\w*|experiment(?:al|s)?|randomi[sz]ed|pre[- ]?test|post[- ]?test|intervention group|"
+                               r"control group|treatment group)\b", re.IGNORECASE)
+_CAUSAL_CLAIM_RE = re.compile(r"\b(?:effects?\s+(?:of|on)|impacts?\s+(?:of|on)|affects?|affected)\b", re.IGNORECASE)
+_THIS_STUDY_RE = re.compile(r"\b(?:this|the present|our)\s+(?:study|research|paper|thesis|capstone)\b|\bthe researchers\b|\bthis\s+study\b",
+                            re.IGNORECASE)
+_NEGATED_RE = re.compile(r"\b(?:not|cannot|no|neither|nor|without)\b", re.IGNORECASE)
+CLAIM_ROLES = ("abstract", "objectives", "conclusion", "introduction")   # where the study says what it set out to show, most visible first
+MAX_CAUSAL_CLAIMS = 2
+
+
+def _title_line(text):
+    """The paper's title when the first section opens with one: a first line of 4 to 30 words, mostly in capitals, with no full stop."""
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        letters = [c for c in line if c.isalpha()]
+        if 4 <= len(line.split()) <= 30 and letters and sum(c.isupper() for c in letters) / len(letters) > 0.8 and not line.endswith("."):
+            return line
+        return None
+    return None
+
+
+def _relationship_wording(sentence):
+    """The sentence reworded from cause and effect to relationship, or None when no safe rewording is known."""
+    rules = [(r"\b(its|their)\s+effects?\s+on\b", r"\1 relationship with"),
+             (r"\beffects?\s+of\s+(.+?)\s+on\b", r"relationship between \1 and"),
+             (r"\bimpacts?\s+of\s+(.+?)\s+on\b", r"relationship between \1 and"),
+             (r"\b(?:effects?|impacts?)\s+on\b", "relationship with"),
+             (r"\baffects\b", "relates to"), (r"\baffect\b", "relate to"), (r"\baffected\b", "was related to")]
+    fixed = sentence
+    for pattern, replacement in rules:
+        fixed = re.sub(pattern, replacement, fixed, flags=re.IGNORECASE)
+    if fixed == sentence:
+        return None
+    return fixed.upper() if sentence.isupper() else fixed
+
+
+def causal_claims(sections, roles):
+    """(method_index, method_sentence, [(index, sentence)]) when the methods call the design correlational (and describe no
+    experiment), and the title or a sentence about this study claims an effect; None otherwise."""
+    methods = [(index, s) for index, s in enumerate(sections) if (roles.get(s["name"]) or s.get("role")) == "methodology"]
+    method = next(((index, sentence.strip()) for index, s in methods for line in s["text"].splitlines()
+                   for sentence in _SENTENCE_RE.split(line) if _CORRELATIONAL_RE.search(sentence)), None)
+    if method is None or any(_CAUSAL_DESIGN_RE.search(s["text"]) for _, s in methods):
+        return None
+    claims = []
+    # The most visible claims first (the title in the abstract, then the objectives, then the conclusion), and at most
+    # MAX_CAUSAL_CLAIMS: one mistake repeated in every chapter is one thing to fix, not a list of the same finding.
+    order = sorted(range(len(sections)), key=lambda i: (CLAIM_ROLES.index(roles.get(sections[i]["name"]) or sections[i].get("role") or "body")
+                                                        if (roles.get(sections[i]["name"]) or sections[i].get("role")) in CLAIM_ROLES else 9, i))
+    for index in order:
+        section = sections[index]
+        role = roles.get(section["name"]) or section.get("role") or "body"
+        if role not in CLAIM_ROLES or len(claims) >= MAX_CAUSAL_CLAIMS:
+            continue
+        title = _title_line(section["text"]) if index == 0 else None
+        candidates = ([title] if title else []) + [sentence.strip() for line in section["text"].splitlines()
+                                                    for sentence in _SENTENCE_RE.split(line) if _THIS_STUDY_RE.search(sentence)]
+        for sentence in candidates:
+            if _CAUSAL_CLAIM_RE.search(sentence) and not _NEGATED_RE.search(sentence) and sentence in section["text"]:
+                claims.append((index, sentence))
+                break   # one claim per section is enough to show the problem
+    return (method[0], method[1], claims) if claims else None
+
+
+def apply_causal_claim_conflicts(flow, sections, roles):
+    """Adds a quoted Moderate finding in Logical Support when a correlational study claims an effect: the claim is quoted from its
+    part, the design from the methods, and the fix rewords the claim as a relationship."""
+    found = causal_claims(sections, roles or {})
+    if not found:
+        return
+    method_index, method_sentence, claims = found
+    for index, sentence in claims:
+        pair = _pair_with(flow, index, method_index)
+        if pair is None:
+            continue
+        explanation = pair["explanation"] or _empty_explanation()
+        if any(item.get("quote") == sentence for item in explanation["highlighted_inconsistencies"]):
+            continue
+        name, method_name = sections[index]["name"], sections[method_index]["name"]
+        explanation["highlighted_inconsistencies"].append({
+            "section": name, "quote": sentence, "what": "An effect is claimed, but the design can only show a relationship",
+            "why": (f"{method_name.title()} describes a correlational design, which shows whether two things are related, not whether "
+                    f"one causes the other. {name.title()} says the study shows an effect.")})
+        explanation["reference_list"].append({"section": method_name, "sentence": method_sentence})
+        fixed = _relationship_wording(sentence)
+        if fixed:
+            explanation["recommendations"].append({
+                "section": name, "original_sentence": sentence, "recommended_revision": fixed, "kind": "edit",
+                "issue": ("A correlational study can show that two things are related, not that one affects the other. Describe it as a "
+                          "relationship, as the methods and the conclusion do."),
+                "category": "claims"})
+        charge_dimension(explanation, "claim_support", "Moderate")
+        pair["explanation"] = explanation
+
+
 # ---- "different studies": three independent checks must agree --------------------------------------------------------
 # A "different studies" verdict is Critical and caps the score at 69, so one wrong AI answer must not decide it. It stands only
 # when (1) the first AI answer says different, (2) one of the two sections shares almost none of its topic words with the rest of
@@ -1169,6 +1403,8 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None):
         await VerdictCache.save_many({keys[pair["order"]]: pair["explanation"] for pair in decided})
         apply_figure_conflicts(flow, sections)
         apply_stat_conflicts(flow, sections)
+        apply_words_digits_conflicts(flow, sections)      # "one thousand ninety-three (1,081)": inside one section
+        apply_causal_claim_conflicts(flow, sections, roles)   # "its effects on" in a correlational study
         # Always run (one request): without it a pair rated very low that the AI cleared is scored from its rating alone and shows as
         # "estimated" (2026-11-29: skipped over budget, one pair lost about 0.7 of a point in three areas).
         await apply_subject_check(flow, sections)
