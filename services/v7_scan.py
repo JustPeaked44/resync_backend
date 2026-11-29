@@ -1151,8 +1151,8 @@ def apply_causal_claim_conflicts(flow, sections, roles):
         name, method_name = sections[index]["name"], sections[method_index]["name"]
         explanation["highlighted_inconsistencies"].append({
             "section": name, "quote": sentence, "what": "An effect is claimed, but the design can only show a relationship",
-            "why": (f"{method_name.title()} describes a correlational design, which shows whether two things are related, not whether "
-                    f"one causes the other. {name.title()} says the study shows an effect.")})
+            "why": (f"{name.title()} says the study shows an effect, but {method_name.title()} describes a correlational design, which "
+                    f"can only show that two things are related.")})
         explanation["reference_list"].append({"section": method_name, "sentence": method_sentence})
         fixed = _relationship_wording(sentence)
         if fixed:
