@@ -58,8 +58,10 @@ class FakeClient:
 
 
 def verdict(severity="None", **extra):
-    return {"severity": severity, "failed_dimension": "none" if severity == "None" else "claim_support", "coherence_scores": {},
-            "link_summary": "", "comparison": {"a_says": "", "b_says": ""}, "highlighted_inconsistencies": [],
+    # A real graded verdict always quotes the paper (normalize_explanation drops it otherwise, and the severity rulebook needs it).
+    quoted = [{"section": "B", "quote": "quoted sentence", "what": "w", "why": "y"}] if severity in ("Critical", "Moderate", "Minor") else []
+    return {"severity": severity, "failed_dimension": "none" if severity in ("None", None) else "claim_support", "coherence_scores": {},
+            "link_summary": "", "comparison": {"a_says": "", "b_says": ""}, "highlighted_inconsistencies": quoted,
             "recommendations": [], "reference_list": [], "bridges": [], **extra}
 
 
@@ -109,7 +111,7 @@ def test_the_switch_turns_remembering_off(monkeypatch):
 # ---- the review uses it -----------------------------------------------------------------------------------------
 
 def paper(texts):
-    sections = [{"name": name, "text": text} for name, text in zip("ABCD", texts)]
+    sections = [{"name": name, "text": text + " more words" * 20} for name, text in zip("ABCD", texts)]   # long enough to judge a link
     ratings = [0.3, 0.55, 0.7]       # one Critical, one Moderate, one Minor pair
     raw = [{"scores": {"pair_weight": 1, "overall_coherence": o, "objectives_alignment": o, "methodology_fit": o,
                        "numeric_consistency": o, "claim_support": o}} for o in ratings]
@@ -202,7 +204,7 @@ def test_a_loosely_linked_neighbor_pair_with_only_one_linking_sentence_is_comple
 
     monkeypatch.setattr(v7_explain, "explain_batch", one_bridge)
     monkeypatch.setattr(v7_explain, "suggest_bridges_batch", completes)
-    flow[1]["scores"]["claim_support"] = 0.45                  # the second pair loses points too
+    flow[1]["scores"]["overall_coherence"] = 0.45              # the second pair is loosely linked as a whole too
     asyncio.run(explain_flow(sections, flow))
     assert sorted(asked_for) == [1, 2]                         # the two pairs that lose points for a weak link; the 0.7 pair needs none
     assert [len(p["explanation"]["bridges"]) for p in flow[:2]] == [2, 2]
@@ -253,7 +255,7 @@ def test_pairs_missing_linking_sentences_are_asked_again_until_they_have_both(mo
 
     monkeypatch.setattr(v7_explain, "explain_batch", no_bridges)
     monkeypatch.setattr(v7_explain, "suggest_bridges_batch", partial)
-    flow[1]["scores"]["claim_support"] = 0.45                  # the second pair loses points too
+    flow[1]["scores"]["overall_coherence"] = 0.45              # the second pair is loosely linked as a whole too
     asyncio.run(explain_flow(sections, flow))
     assert rounds == [[1, 2], [1, 2], [2]]                     # each round asks only for the pairs still short
     assert [len(p["explanation"]["bridges"]) for p in flow[:2]] == [2, 2]
@@ -320,11 +322,11 @@ def test_invalid_cached_verdict_is_recomputed_and_overwritten(monkeypatch, ai, m
 
 
 def test_flatten_normalizes_kind_and_placement():
-    sections, flow = paper(["alpha", "beta", "gamma", "delta"])
+    sections, flow = paper(["The alpha group improved its scores a lot.", "beta", "gamma", "delta"])
     for pair in flow:
         pair["explanation"] = verdict()
     flow[0]["explanation"]["severity"] = "Moderate"
-    flow[0]["explanation"]["recommendations"] = [{"section": "A", "original_sentence": "alpha", "issue": "alpha clashes with the next section", "recommended_revision": "new", "kind": "surprise", "placement": "middle", "category": "evidence"}]
+    flow[0]["explanation"]["recommendations"] = [{"section": "A", "original_sentence": "The alpha group improved its scores a lot.", "issue": "alpha clashes with the next section", "recommended_revision": "new", "kind": "surprise", "placement": "middle", "category": "evidence"}]
     _, recommendations = v7_scan.flatten_explanations(flow, sections)
     from main import RecommendationReport
     result = RecommendationReport(**recommendations[0])

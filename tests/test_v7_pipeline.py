@@ -227,18 +227,28 @@ def test_full_v7_response_contract_and_legacy_deserialization(assembled_scan):
         "overall_coherence_score", "sections_analyzed", "manuscript_sections", "access", "manuscript_flow", "inconsistencies_found",
         "inconsistencies", "recommendations", "ai_synthesis", "citations_audited", "citations",
         "score_breakdown", "dimension_breakdown", "structure_note", "rescan_unchanged", "ai_text_indicator", "db_save_status", "notification_dispatched",
-        "credits_remaining"}
+        "credits_remaining", "pairing", "scoring"}
     assert payload["result_version"] == "v7"
+    assert payload["pairing"]["rules_version"] and payload["pairing"]["chosen_by"].startswith("fixed rules")   # how the pairs were chosen
+    assert payload["scoring"]["severity_rulebook"]["Critical"] and payload["scoring"]["scoring_version"]   # how the points were given
     assert len(payload["manuscript_flow"]) == 1
     pair = payload["manuscript_flow"][0]
     assert set(pair) == {"order", "section_a", "section_b", "pair_weight", "pair_score", "numeric_applicable", "scores",
                          "skipped_reason", "culprit_sentences", "explanation", "severity", "failed_dimension",
-                         "index_a", "index_b", "adjacent"}
+                         "index_a", "index_b", "adjacent",
+                         # why the pair was compared, what it checks, the text compared and the AI review (services/pairing.py)
+                         "pair_id", "pair_type", "pair_reason", "relationship_checked", "roles", "compared_passages", "ai_review",
+                         "user_included", "user_modified",
+                         # how each check earned its point (Phase 2: services/v7_scan.py manuscript_score)
+                         "score_trace", "figures_in_sections", "recommendations_dropped",
+                         # how many words each part has: a part under MIN_LINK_WORDS is never flagged for a missing link
+                         "words_a", "words_b"}
+    assert set(pair["score_trace"]["checks"]) == {"context_alignment", "operational_alignment", "evidence_consistency", "logical_support"}
     assert set(pair["scores"]) == {"objectives_alignment", "methodology_fit", "numeric_consistency",
                                    "claim_support", "overall_coherence"}
     assert set(pair["culprit_sentences"]) == {"section_a", "section_b"}
     assert set(pair["explanation"]) == {"severity", "failed_dimension", "coherence_scores", "link_summary", "comparison", "highlighted_inconsistencies",
-                                        "recommendations", "reference_list", "bridges", "unverified"}
+                                        "recommendations", "reference_list", "bridges", "unverified", "severity_rule"}
     assert set(pair["explanation"]["coherence_scores"]) == {"overall", "objectives", "methodology", "numeric", "claims"}
     assert set(pair["explanation"]["highlighted_inconsistencies"][0]) == {"section", "quote", "what", "why"}
     assert set(pair["explanation"]["recommendations"][0]) == {"section", "original_sentence", "issue", "recommended_revision", "category"}
@@ -251,7 +261,11 @@ def test_full_v7_response_contract_and_legacy_deserialization(assembled_scan):
     assert set(payload["inconsistencies"][0]["evidence_quotes"][0]) == {"section", "text"}
     assert set(payload["recommendations"][0]) == {"id", "section", "recommendation_id", "section_a", "section_b",
                                                 "pair_order", "category", "original_sentence", "recommended_revision",
-                                                "recommendation_text", "recommendation_priority", "issue", "kind"}
+                                                "recommendation_text", "recommendation_priority", "issue", "kind",
+                                                # Phase 2: what to do, why, and where the quoted passages are
+                                                "title", "severity", "sections", "problem", "why_it_matters", "action", "passages"}
+    passage = payload["recommendations"][0]["passages"][0]
+    assert passage["role"] == "to_change" and passage["paragraph"] is not None and passage["char_start"] is not None
     assert payload["recommendations"][0]["recommendation_id"]
     assert payload["recommendations"][0]["id"] == "r-1-1"
     assert set(payload["ai_synthesis"]) == {"summary", "strongest_pair", "weakest_pair", "review_status", "unverified_findings"}

@@ -1,6 +1,6 @@
 import pytest
 
-from services.v7_scan import calibrate, four_part_score
+from services.v7_scan import calibrate, model_averages
 
 
 def pair(overall):
@@ -16,7 +16,7 @@ def test_calibration_curve_anchors_and_monotonic():
 
 
 def test_typical_writing_scores_well_and_unrelated_text_does_not():
-    assert four_part_score([pair(0.65)] * 5)[0] == 86.0
-    assert four_part_score([pair(0.84)] * 5)[0] == 100.0
-    assert four_part_score([pair(0.45)] * 5)[0] == 60.0
-    assert four_part_score([pair(0.1)] * 5)[0] == 0.0
+    # the legacy `dimensions` field: the model's calibrated average per category (the score itself is manuscript_score)
+    assert model_averages([pair(0.65)] * 5)[0]["claim_support"] == pytest.approx(0.86)
+    assert model_averages([pair(0.84)] * 5)[0]["claim_support"] == 1.0
+    assert model_averages([pair(0.1)] * 5)[0]["claim_support"] == 0.0

@@ -137,6 +137,26 @@ def truncate_tail(text, max_chars=3500):
     return "[...] " + cut[cut.find(" ") + 1:]
 
 
+SECTION_VIEW_CHARS = 20000  # about 3,000 words: nearly every thesis section, long results sections included, is read whole
+
+
+def section_view(text, max_chars=SECTION_VIEW_CHARS):
+    """A whole section for the AI to read. A longer one keeps its start, its middle and its end (a third each, cut on whole
+    words), so a problem in the middle of a long section is still seen. Every quote is still checked against the full text."""
+    cleaned = (text or "").strip()
+    if len(cleaned) <= max_chars:
+        return cleaned
+    part = max_chars // 3
+    middle = len(cleaned) // 2 - part // 2
+    head = cleaned[:part].rsplit(" ", 1)[0]
+    body = cleaned[middle:middle + part]
+    body = body[body.find(" ") + 1:].rsplit(" ", 1)[0]
+    tail = cleaned[-part:]
+    tail = tail[tail.find(" ") + 1:]
+    gap = " [... part of the section left out ...] "
+    return head + gap + body + gap + tail
+
+
 def truncate_text(text, max_chars=6000):
     cleaned = text.strip()
     return cleaned if len(cleaned) <= max_chars else cleaned[:max_chars] + "... [truncated]"

@@ -132,4 +132,6 @@ def locked_scan_view(result):
     for pair in view.get("manuscript_flow", []):
         pair["culprit_sentences"] = {"section_a": [], "section_b": []}
         pair["explanation"] = None
+        for side in (pair.get("compared_passages") or {}).values():   # where the compared text sits stays; the text itself is in the full report
+            side["text"] = None
     return view

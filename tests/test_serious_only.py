@@ -5,7 +5,8 @@ SCORES = {"pair_weight": 1, "overall_coherence": 0.3, "objectives_alignment": 0.
 
 
 def flow_with(severity, recommendations, bridges=()):
-    sections = [{"name": "A", "text": "A says the sample had 40 students in total."}, {"name": "B", "text": "B says the sample had 90 students."}]
+    more = " more words" * 20   # both parts long enough to be judged for a missing link (MIN_LINK_WORDS)
+    sections = [{"name": "A", "text": "A says the sample had 40 students in total." + more}, {"name": "B", "text": "B says the sample had 90 students." + more}]
     flow = assemble_flow(sections, [{"scores": dict(SCORES)}])
     flow[0]["severity"] = severity
     flow[0]["explanation"] = {"severity": severity, "highlighted_inconsistencies": [], "reference_list": [],
@@ -84,11 +85,17 @@ def test_sections_about_different_subjects_are_a_critical_mismatch_even_when_not
     from services import v7_explain
     from services.v7_scan import apply_subject_check
 
-    sections = [{"name": "A", "text": "Coastal erosion is a problem for island nations."}, {"name": "B", "text": "Heart surgery grafts differ in patency."}]
+    erosion = ("Coastal erosion threatens island nations. Rising tides wash away beaches, dunes and seawalls along shorelines. "
+               "Mangroves, reefs and sediment budgets protect coastlines from storms, waves and flooding.")
+    surgery = ("Heart surgery grafts differ in patency. Bypass grafting uses saphenous veins or mammary arteries for coronary "
+               "blockage. Surgeons compare stenosis, angina and cardiac outcomes after the operation.")
+    sections = [{"name": "A", "text": erosion}, {"name": "B", "text": surgery}]
     flow = assemble_flow(sections, [{"scores": dict(SCORES, overall_coherence=0.1)}])
     flow[0]["explanation"] = {"severity": "None", "failed_dimension": "none", "highlighted_inconsistencies": [], "reference_list": [], "recommendations": [], "bridges": []}
+    asked = []
 
-    async def different(items):
+    async def different(items, answered=None, confirm=False):   # both the first and the second, stricter AI answer say different
+        asked.append(confirm)
         return {1: {"subject_a": "coastal erosion", "subject_b": "heart surgery", "quote_a": sections[0]["text"], "quote_b": sections[1]["text"]}}
 
     import pytest
@@ -97,6 +104,7 @@ def test_sections_about_different_subjects_are_a_critical_mismatch_even_when_not
         asyncio.run(apply_subject_check(flow, sections))
     explanation = flow[0]["explanation"]
     assert explanation["severity"] == "Critical" and "do not belong to the same study" in explanation["highlighted_inconsistencies"][0]["why"]
+    assert asked == [False, True] and flow[0]["subject_check"]["accepted"] is True and flow[0]["subject_check"]["words_agree"] is True
     findings, recommendations = flatten_explanations(flow, sections)
     assert len(findings) == 1 and findings[0]["evidence_verified"] and recommendations == []
 

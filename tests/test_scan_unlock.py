@@ -316,6 +316,14 @@ def test_a_report_with_no_recommendations_is_not_unlocked_or_charged(monkeypatch
     assert calls == []   # the credit RPC was never called
 
 
+def test_a_report_with_no_recommendations_still_unlocks_the_rest_of_the_manuscript_and_its_citations(monkeypatch):
+    """2026-11-29: a 100-score report hid 27 sections and 52 citations, but unlocking was refused as "nothing to pay for"."""
+    for hidden in ({"manuscript_sections": [{"name": "abstract"}, {"name": "methods"}]}, {"citations": [{"text": "Smith (2020)"}]}):
+        calls = []
+        _report_db(monkeypatch, {main.RUN_RESULT: {"recommendations": [], **hidden}, "analysis_run_is_unlocked": False}, calls)
+        assert asyncio.run(main._nothing_to_unlock("scan", "user")) is False
+
+
 def test_a_report_with_a_recommendation_or_already_unlocked_still_unlocks(monkeypatch):
     calls = []
     _report_db(monkeypatch, {main.RUN_RESULT: {"recommendations": [{"recommended_revision": "Rewrite the aim."}]}, "analysis_run_is_unlocked": False}, calls)

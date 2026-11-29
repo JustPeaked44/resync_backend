@@ -1,0 +1,369 @@
+{
+ "source": "11_BAD_Operational_Alignment.docx, scanned 2026-11-29 (local model + Gemini); verdicts only, no manuscript text",
+ "pairs": [
+  {
+   "order": 1,
+   "index_a": 0,
+   "index_b": 1,
+   "adjacent": true,
+   "section_a": "abstract",
+   "section_b": "introduction",
+   "scores": {
+    "objectives_alignment": 0.45419031381607056,
+    "methodology_fit": 0.426716685295105,
+    "numeric_consistency": 0.49002885818481445,
+    "claim_support": 0.4357631504535675,
+    "overall_coherence": 0.4956807792186737
+   },
+   "severity": "None",
+   "failed_dimension": "none",
+   "numeric_applicable": true,
+   "figures_in_sections": true,
+   "roles": {
+    "section_a": "abstract",
+    "section_b": "introduction"
+   },
+   "explanation": {
+    "severity": "None",
+    "failed_dimension": "none",
+    "also_failed": {}
+   }
+  },
+  {
+   "order": 2,
+   "index_a": 0,
+   "index_b": 3,
+   "adjacent": false,
+   "section_a": "abstract",
+   "section_b": "methodology",
+   "scores": {
+    "objectives_alignment": 0.5829148292541504,
+    "methodology_fit": 0.5789694786071777,
+    "numeric_consistency": 0.6367613673210144,
+    "claim_support": 0.5719076991081238,
+    "overall_coherence": 0.6345104575157166
+   },
+   "severity": "Critical",
+   "failed_dimension": "methodology_fit",
+   "numeric_applicable": true,
+   "figures_in_sections": true,
+   "roles": {
+    "section_a": "abstract",
+    "section_b": "methodology"
+   },
+   "explanation": {
+    "severity": "Critical",
+    "failed_dimension": "methodology_fit",
+    "also_failed": {}
+   }
+  },
+  {
+   "order": 3,
+   "index_a": 0,
+   "index_b": 4,
+   "adjacent": false,
+   "section_a": "abstract",
+   "section_b": "results",
+   "scores": {
+    "objectives_alignment": 0.6370604634284973,
+    "methodology_fit": 0.6414641737937927,
+    "numeric_consistency": 0.7078109383583069,
+    "claim_support": 0.6404122710227966,
+    "overall_coherence": 0.7474206686019897
+   },
+   "severity": "None",
+   "failed_dimension": "none",
+   "numeric_applicable": true,
+   "figures_in_sections": true,
+   "roles": {
+    "section_a": "abstract",
+    "section_b": "results"
+   },
+   "explanation": {
+    "severity": "None",
+    "failed_dimension": "none",
+    "also_failed": {}
+   }
+  },
+  {
+   "order": 4,
+   "index_a": 0,
+   "index_b": 6,
+   "adjacent": false,
+   "section_a": "abstract",
+   "section_b": "conclusion",
+   "scores": {
+    "objectives_alignment": 0.4543130099773407,
+    "methodology_fit": 0.42261365056037903,
+    "numeric_consistency": 0.48650187253952026,
+    "claim_support": 0.43376702070236206,
+    "overall_coherence": 0.5161116719245911
+   },
+   "severity": "None",
+   "failed_dimension": "none",
+   "numeric_applicable": true,
+   "figures_in_sections": true,
+   "roles": {
+    "section_a": "abstract",
+    "section_b": "conclusion"
+   },
+   "explanation": {
+    "severity": "None",
+    "failed_dimension": "none",
+    "also_failed": {}
+   }
+  },
+  {
+   "order": 5,
+   "index_a": 1,
+   "index_b": 2,
+   "adjacent": true,
+   "section_a": "introduction",
+   "section_b": "review of related literature",
+   "scores": {
+    "objectives_alignment": 0.7230619788169861,
+    "methodology_fit": 0.6976897716522217,
+    "numeric_consistency": 0.7558228969573975,
+    "claim_support": 0.7070804834365845,
+    "overall_coherence": 0.7791759371757507
+   },
+   "severity": "None",
+   "failed_dimension": "none",
+   "numeric_applicable": false,
+   "figures_in_sections": false,
+   "roles": {
+    "section_a": "introduction",
+    "section_b": "literature"
+   },
+   "explanation": {
+    "severity": "None",
+    "failed_dimension": "none",
+    "also_failed": {}
+   }
+  },
+  {
+   "order": 6,
+   "index_a": 1,
+   "index_b": 6,
+   "adjacent": false,
+   "section_a": "introduction",
+   "section_b": "conclusion",
+   "scores": {
+    "objectives_alignment": 0.7200347781181335,
+    "methodology_fit": 0.6924310326576233,
+    "numeric_consistency": 0.7368768453598022,
+    "claim_support": 0.702944815158844,
+    "overall_coherence": 0.7753547430038452
+   },
+   "severity": "None",
+   "failed_dimension": "none",
+   "numeric_applicable": true,
+   "figures_in_sections": true,
+   "roles": {
+    "section_a": "introduction",
+    "section_b": "conclusion"
+   },
+   "explanation": {
+    "severity": "None",
+    "failed_dimension": "none",
+    "also_failed": {}
+   }
+  },
+  {
+   "order": 7,
+   "index_a": 2,
+   "index_b": 3,
+   "adjacent": true,
+   "section_a": "review of related literature",
+   "section_b": "methodology",
+   "scores": {
+    "objectives_alignment": 0.641685426235199,
+    "methodology_fit": 0.6417039036750793,
+    "numeric_consistency": 0.6989187002182007,
+    "claim_support": 0.598520040512085,
+    "overall_coherence": 0.693208634853363
+   },
+   "severity": "None",
+   "failed_dimension": "none",
+   "numeric_applicable": false,
+   "figures_in_sections": false,
+   "roles": {
+    "section_a": "literature",
+    "section_b": "methodology"
+   },
+   "explanation": {
+    "severity": "None",
+    "failed_dimension": "none",
+    "also_failed": {}
+   }
+  },
+  {
+   "order": 8,
+   "index_a": 3,
+   "index_b": 4,
+   "adjacent": true,
+   "section_a": "methodology",
+   "section_b": "results",
+   "scores": {
+    "objectives_alignment": 0.738545835018158,
+    "methodology_fit": 0.7168790698051453,
+    "numeric_consistency": 0.7971365451812744,
+    "claim_support": 0.7491629719734192,
+    "overall_coherence": 0.8302382826805115
+   },
+   "severity": "None",
+   "failed_dimension": "none",
+   "numeric_applicable": true,
+   "figures_in_sections": true,
+   "roles": {
+    "section_a": "methodology",
+    "section_b": "results"
+   },
+   "explanation": {
+    "severity": "None",
+    "failed_dimension": "none",
+    "also_failed": {}
+   }
+  },
+  {
+   "order": 9,
+   "index_a": 3,
+   "index_b": 5,
+   "adjacent": false,
+   "section_a": "methodology",
+   "section_b": "discussion",
+   "scores": {
+    "objectives_alignment": 0.6836313605308533,
+    "methodology_fit": 0.6465908885002136,
+    "numeric_consistency": 0.7423548102378845,
+    "claim_support": 0.677008867263794,
+    "overall_coherence": 0.7643338441848755
+   },
+   "severity": "None",
+   "failed_dimension": "none",
+   "numeric_applicable": true,
+   "figures_in_sections": true,
+   "roles": {
+    "section_a": "methodology",
+    "section_b": "discussion"
+   },
+   "explanation": {
+    "severity": "None",
+    "failed_dimension": "none",
+    "also_failed": {}
+   }
+  },
+  {
+   "order": 10,
+   "index_a": 3,
+   "index_b": 6,
+   "adjacent": false,
+   "section_a": "methodology",
+   "section_b": "conclusion",
+   "scores": {
+    "objectives_alignment": 0.44907596707344055,
+    "methodology_fit": 0.40079256892204285,
+    "numeric_consistency": 0.5097012519836426,
+    "claim_support": 0.39892834424972534,
+    "overall_coherence": 0.4813328981399536
+   },
+   "severity": "None",
+   "failed_dimension": "none",
+   "numeric_applicable": true,
+   "figures_in_sections": true,
+   "roles": {
+    "section_a": "methodology",
+    "section_b": "conclusion"
+   },
+   "explanation": {
+    "severity": "None",
+    "failed_dimension": "none",
+    "also_failed": {}
+   }
+  },
+  {
+   "order": 11,
+   "index_a": 4,
+   "index_b": 5,
+   "adjacent": true,
+   "section_a": "results",
+   "section_b": "discussion",
+   "scores": {
+    "objectives_alignment": 0.6491159796714783,
+    "methodology_fit": 0.6269868016242981,
+    "numeric_consistency": 0.7417749762535095,
+    "claim_support": 0.660774290561676,
+    "overall_coherence": 0.7287189364433289
+   },
+   "severity": "None",
+   "failed_dimension": "none",
+   "numeric_applicable": true,
+   "figures_in_sections": true,
+   "roles": {
+    "section_a": "results",
+    "section_b": "discussion"
+   },
+   "explanation": {
+    "severity": "None",
+    "failed_dimension": "none",
+    "also_failed": {}
+   }
+  },
+  {
+   "order": 12,
+   "index_a": 4,
+   "index_b": 6,
+   "adjacent": false,
+   "section_a": "results",
+   "section_b": "conclusion",
+   "scores": {
+    "objectives_alignment": 0.4245613217353821,
+    "methodology_fit": 0.3885669410228729,
+    "numeric_consistency": 0.5198377370834351,
+    "claim_support": 0.4142710566520691,
+    "overall_coherence": 0.4420414865016937
+   },
+   "severity": "None",
+   "failed_dimension": "none",
+   "numeric_applicable": true,
+   "figures_in_sections": true,
+   "roles": {
+    "section_a": "results",
+    "section_b": "conclusion"
+   },
+   "explanation": {
+    "severity": "None",
+    "failed_dimension": "none",
+    "also_failed": {}
+   }
+  },
+  {
+   "order": 13,
+   "index_a": 5,
+   "index_b": 6,
+   "adjacent": true,
+   "section_a": "discussion",
+   "section_b": "conclusion",
+   "scores": {
+    "objectives_alignment": 0.44204795360565186,
+    "methodology_fit": 0.4356338083744049,
+    "numeric_consistency": 0.5058461427688599,
+    "claim_support": 0.41688987612724304,
+    "overall_coherence": 0.495322048664093
+   },
+   "severity": "None",
+   "failed_dimension": "none",
+   "numeric_applicable": true,
+   "figures_in_sections": true,
+   "roles": {
+    "section_a": "discussion",
+    "section_b": "conclusion"
+   },
+   "explanation": {
+    "severity": "None",
+    "failed_dimension": "none",
+    "also_failed": {}
+   }
+  }
+ ]
+}

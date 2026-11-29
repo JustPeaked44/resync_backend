@@ -136,7 +136,7 @@ def test_empty_gemini_answer_is_severity_none_without_generic_advice(monkeypatch
                                     "what": "Contradiction", "why": "A and B disagree."}],
       "recommendations": [{"section": "Section B (B)", "original_sentence": "fabricated",
                            "recommended_revision": "Align the statement with A."}],
-      "reference_list": [{"section": "Section A (A)", "sentence": "A says improvement."}]}, 0, 0, 0),   # strict: nothing quotable, so no issue
+      "reference_list": [{"section": "Section A (A)", "sentence": "Group A says the scores improved a lot."}]}, 0, 0, 0),   # strict: nothing quotable, so no issue
     ({"highlighted_inconsistencies": [{"section": "B", "quote": "B says no effect.",
                                     "what": "No major inconsistencies found.", "why": "placeholder"}],
       "recommendations": [{"section": "B", "original_sentence": "B says no effect.",
@@ -160,30 +160,30 @@ def test_fake_gemini_rejects_issues_it_cannot_quote_from_the_paper(monkeypatch, 
         return Response()
 
     monkeypatch.setattr(v7_explain.gemini, "post_gemini_with_retry", fake)
-    result = asyncio.run(v7_explain.explain_pair("A", "A says improvement.", "B", "B says no effect.", SCORES, [], []))
+    result = asyncio.run(v7_explain.explain_pair("A", "Group A says the scores improved a lot.", "B", "B says no effect.", SCORES, [], []))
     assert len(result["highlighted_inconsistencies"]) == issues
     assert len(result["recommendations"]) == recommendations
     assert len(result["reference_list"]) == references
     if issues:
         assert result["highlighted_inconsistencies"][0]["quote"] is None
-        flow = assemble_flow([{"name": "A", "text": "A says improvement."},
+        flow = assemble_flow([{"name": "A", "text": "Group A says the scores improved a lot."},
                               {"name": "B", "text": "B says no effect."}], [{"scores": dict(SCORES, pair_weight=1)}])
         flow[0]["explanation"] = result
         findings, revisions = flatten_explanations(flow)
         assert len(findings) == 1
         assert revisions == []  # no generic advice is invented when Gemini gave none
         assert findings[0]["evidence_verified"] is True
-        assert findings[0]["evidence_quotes"] == [{"section": "A", "text": "A says improvement."}]
+        assert findings[0]["evidence_quotes"] == [{"section": "A", "text": "Group A says the scores improved a lot."}]
 
 
 def test_an_issue_with_a_fabricated_quote_is_dropped_and_a_verified_quote_is_kept():
     base = {"highlighted_inconsistencies": [{"section": "B", "quote": "fabricated", "what": "Contradiction", "why": "A and B disagree."}]}
-    dropped = v7_explain.normalize_explanation(dict(base, severity="Critical"), SCORES, "A", "A says improvement.", "B", "B says no effect.")
+    dropped = v7_explain.normalize_explanation(dict(base, severity="Critical"), SCORES, "A", "Group A says the scores improved a lot.", "B", "B says no effect.")
     assert dropped["severity"] == "None" and dropped["highlighted_inconsistencies"] == []   # strict: no quotable contradiction
     real = {"severity": "Critical", "highlighted_inconsistencies": [{"section": "B", "quote": "B says no effect.", "what": "Contradiction", "why": "A and B disagree."}]}
-    kept = v7_explain.normalize_explanation(real, SCORES, "A", "A says improvement.", "B", "B says no effect.")
+    kept = v7_explain.normalize_explanation(real, SCORES, "A", "Group A says the scores improved a lot.", "B", "B says no effect.")
     assert kept["severity"] == "Critical" and kept["highlighted_inconsistencies"][0]["quote"] == "B says no effect."
-    flow = assemble_flow([{"name": "A", "text": "A says improvement."}, {"name": "B", "text": "B says no effect."}], [{"scores": dict(SCORES, pair_weight=1)}])
+    flow = assemble_flow([{"name": "A", "text": "Group A says the scores improved a lot."}, {"name": "B", "text": "B says no effect."}], [{"scores": dict(SCORES, pair_weight=1)}])
     flow[0]["explanation"] = kept
     findings, _ = flatten_explanations(flow)
     assert findings[0]["explanation_what"] == "Contradiction" and findings[0]["evidence_verified"] is True
@@ -193,7 +193,7 @@ def test_recommendation_sentence_must_be_in_its_own_pair(monkeypatch):
     raw = {"recommendations": [
         {"section": "A", "original_sentence": "Only in a different section.",
          "recommended_revision": "Wrong pair."},
-        {"section": "A", "original_sentence": "A says improvement.",
+        {"section": "A", "original_sentence": "Group A says the scores improved a lot.",
          "recommended_revision": "A says improvement, consistent with B."},
         {"section": "A", "original_sentence": "Time Frame:\n2 Weeks\nand produce a package.",
          "recommended_revision": "Rewrite the table as a sentence."},
@@ -212,20 +212,20 @@ def test_recommendation_sentence_must_be_in_its_own_pair(monkeypatch):
 
     monkeypatch.setattr(v7_explain.gemini, "post_gemini_with_retry", fake)
     result = asyncio.run(v7_explain.explain_pair(
-        "A", "A says improvement.\nTime Frame:\n2 Weeks\nand produce a package.",
+        "A", "Group A says the scores improved a lot.\nTime Frame:\n2 Weeks\nand produce a package.",
         "B", "B says no effect.", SCORES, [], []))
     assert [r["original_sentence"] for r in result["recommendations"]] == [
-        "A says improvement.", "B says no effect."]
+        "Group A says the scores improved a lot.", "B says no effect."]
 
 
 def test_user_facing_gemini_strings_are_plain_text(monkeypatch):
     raw = {"highlighted_inconsistencies": [{
-        "section": "A", "quote": "**`A says improvement.`**",
+        "section": "A", "quote": "**`Group A says the scores improved a lot.`**",
         "what": "## **`claim_support`** — unsupported link",
         "why": "- **Because** the arguments differ."}],
         "recommendations": [{"section": "B", "original_sentence": "**B says no effect.**",
                              "recommended_revision": "1. **B** says no effect, despite A."}],
-        "reference_list": [{"section": "A", "sentence": "A says improvement."}]}
+        "reference_list": [{"section": "A", "sentence": "Group A says the scores improved a lot."}]}
 
     class Response:
         def raise_for_status(self):
@@ -239,13 +239,13 @@ def test_user_facing_gemini_strings_are_plain_text(monkeypatch):
 
     monkeypatch.setattr(v7_explain.gemini, "post_gemini_with_retry", fake)
     result = asyncio.run(v7_explain.explain_pair(
-        "A", "A says improvement.", "B", "B says no effect.", SCORES, [], []))
+        "A", "Group A says the scores improved a lot.", "B", "B says no effect.", SCORES, [], []))
     assert result["highlighted_inconsistencies"][0]["what"] == "claim_support — unsupported link"
-    assert result["highlighted_inconsistencies"][0]["quote"] == "A says improvement."
+    assert result["highlighted_inconsistencies"][0]["quote"] == "Group A says the scores improved a lot."
     assert result["highlighted_inconsistencies"][0]["why"] == "Because the arguments differ."
     assert result["recommendations"][0]["recommended_revision"] == "B says no effect, despite A."
     assert result["recommendations"][0]["original_sentence"] == "B says no effect."
-    assert result["reference_list"][0]["sentence"] == "A says improvement."
+    assert result["reference_list"][0]["sentence"] == "Group A says the scores improved a lot."
     assert v7_explain.plain_text("# **`AI-text note`**") == "AI-text note"
     assert v7_explain.plain_text("● **A listed recommendation.**") == "A listed recommendation."
 
@@ -256,7 +256,7 @@ def test_one_fake_gemini_call_returns_only_verified_recommendations(monkeypatch)
         {"section": "B", "quote": "B says no effect.", "what": "Conflict", "why": "A reports improvement."},
         {"section": "A", "quote": "not in A", "what": "Unsupported", "why": "No source."}],
         "recommendations": [
-            {"section": "A", "original_sentence": "A says improvement.", "recommended_revision": "A reports improvement relative to B."},
+            {"section": "A", "original_sentence": "Group A says the scores improved a lot.", "recommended_revision": "A reports improvement relative to B."},
             {"section": "A", "original_sentence": "not in A", "recommended_revision": "Invented."}]}
 
     class Response:
@@ -272,15 +272,15 @@ def test_one_fake_gemini_call_returns_only_verified_recommendations(monkeypatch)
 
     monkeypatch.setattr(v7_explain.gemini, "post_gemini_with_retry", fake)
     result = asyncio.run(v7_explain.explain_pair(
-        "A", "A says improvement. A has another culprit.", "B", "B says no effect.", SCORES,
-        [{"sentence": "A says improvement."}, {"sentence": "A has another culprit."}],
+        "A", "Group A says the scores improved a lot. A has another culprit.", "B", "B says no effect.", SCORES,
+        [{"sentence": "Group A says the scores improved a lot."}, {"sentence": "A has another culprit."}],
         [{"sentence": "not in B"}]))
     assert len(calls) == 1
     assert "STRICT TRIAGE RULES" in calls[0]["contents"][0]["parts"][0]["text"]
     assert result["severity"] == "Moderate"
-    assert [(r["section"], r["original_sentence"]) for r in result["recommendations"]] == [("A", "A says improvement.")]
+    assert [(r["section"], r["original_sentence"]) for r in result["recommendations"]] == [("A", "Group A says the scores improved a lot.")]
     assert [i["quote"] for i in result["highlighted_inconsistencies"]] == ["B says no effect."]   # the invented quote is rejected
-    sections = [{"name": "A", "text": "A says improvement. A has another culprit."},
+    sections = [{"name": "A", "text": "Group A says the scores improved a lot. A has another culprit."},
                 {"name": "B", "text": "B says no effect."}]
     flow = assemble_flow(sections, [{"scores": dict(SCORES, pair_weight=1)}])
     flow[0]["explanation"] = result
@@ -291,17 +291,17 @@ def test_one_fake_gemini_call_returns_only_verified_recommendations(monkeypatch)
 
 
 def test_shared_section_passage_has_one_highlight_recommendation():
-    sections = [{"name": "A", "text": "A sentence."}, {"name": "B", "text": "Shared sentence."},
+    sections = [{"name": "A", "text": "A sentence."}, {"name": "B", "text": "The shared sentence says the scores rose."},
                 {"name": "C", "text": "C sentence."}]
     flow = assemble_flow(sections, [{"scores": dict(SCORES, pair_weight=1)}] * 2)
     explanation = {"severity": "Moderate", "highlighted_inconsistencies": [], "reference_list": [],
-                   "recommendations": [{"section": "B", "original_sentence": "Shared sentence.", "issue": "It repeats a claim the other section contradicts.",
+                   "recommendations": [{"section": "B", "original_sentence": "The shared sentence says the scores rose.", "issue": "It repeats a claim the other section contradicts.",
                                         "recommended_revision": "Revised shared sentence."}]}
     flow[0]["explanation"] = explanation
     flow[1]["explanation"] = explanation
     _, recommendations = flatten_explanations(flow, sections)
     assert [(r["id"], r["section"], r["original_sentence"]) for r in recommendations] == [
-        ("r-1-1", "B", "Shared sentence.")]
+        ("r-1-1", "B", "The shared sentence says the scores rose.")]
 
 
 def test_bridges_are_validated_capped_and_listed_first():
@@ -315,8 +315,8 @@ def test_bridges_are_validated_capped_and_listed_first():
     result = v7_explain.normalize_explanation(raw, low, "A", "A text here.", "B", "B text here.")
     assert [b["placement"] for b in result["bridges"]] == ["start", "end"]
     assert result["bridges"][0]["sentence"] == 'The "A" section sets the goal that B tests.'
-    flow = assemble_flow([{"name": "A", "text": "A text here."}, {"name": "B", "text": "B text here."}],
-                         [{"scores": dict(low, claim_support=0.45, pair_weight=1)}])   # a weak link: this pair loses points
+    flow = assemble_flow([{"name": "A", "text": "A text here." + " more words" * 20}, {"name": "B", "text": "B text here." + " more words" * 20}],
+                         [{"scores": dict(low, overall_coherence=0.45, claim_support=0.45, pair_weight=1)}])   # loosely linked as a whole: a missing link
     flow[0]["explanation"] = result
     _, recommendations = flatten_explanations(flow)
     assert [r["kind"] for r in recommendations] == ["add", "add"]   # linking sentences are shown again as suggestions (d0d15a9 of Nov 18 had stopped that)
@@ -379,7 +379,7 @@ def test_no_op_edits_and_meta_bridges_are_dropped_and_the_weakest_dimension_is_c
     assert v7_explain.normalize_explanation(dict(raw, severity="None"), scores, "A", "t", "B", "t")["failed_dimension"] == "none"
 
 
-def test_gemini_sees_the_end_of_the_first_section_and_the_start_of_the_second(monkeypatch):
+def test_gemini_reads_whole_sections_and_the_middle_of_a_very_long_one(monkeypatch):
     prompts = []
 
     class Ok:
@@ -394,12 +394,16 @@ def test_gemini_sees_the_end_of_the_first_section_and_the_start_of_the_second(mo
         return Ok()
 
     monkeypatch.setattr(v7_explain.gemini, "post_gemini_with_retry", fake)
-    long_a = "START_OF_A " + "filler words go here. " * 600 + "END_OF_A"
-    long_b = "START_OF_B " + "other filler words. " * 600 + "END_OF_B"
-    asyncio.run(v7_explain.explain_pair("A", long_a, "B", long_b, SCORES, [], []))
-    prompt = prompts[0]
-    assert "END_OF_A" in prompt and "START_OF_A" not in prompt     # the tail of the first section
-    assert "START_OF_B" in prompt and "END_OF_B" not in prompt     # the head of the second section
+    # a normal section is read whole, including a problem in its middle (2026-11-29: it used to be only the end of A / start of B)
+    whole_a = "START_OF_A " + "filler words go here. " * 150 + "MIDDLE_OF_A " + "filler words go here. " * 150 + "END_OF_A"
+    whole_b = "START_OF_B " + "other filler words. " * 150 + "MIDDLE_OF_B " + "other filler words. " * 150 + "END_OF_B"
+    asyncio.run(v7_explain.explain_pair("A", whole_a, "B", whole_b, SCORES, [], []))
+    assert all(mark in prompts[0] for mark in ("START_OF_A", "MIDDLE_OF_A", "END_OF_A", "START_OF_B", "MIDDLE_OF_B", "END_OF_B"))
+    # a very long section keeps its start, its middle and its end
+    long_a = "START_OF_A " + "filler words go here. " * 600 + "MIDDLE_OF_A " + "filler words go here. " * 600 + "END_OF_A"
+    asyncio.run(v7_explain.explain_pair("A", long_a, "B", whole_b, SCORES, [], []))
+    assert all(mark in prompts[1] for mark in ("START_OF_A", "MIDDLE_OF_A", "END_OF_A"))
+    assert "part of the section left out" in prompts[1]
 
 
 def test_truncate_tail_keeps_the_end_on_a_whole_word():

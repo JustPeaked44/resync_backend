@@ -1,0 +1,443 @@
+# How Resync scores a manuscript
+
+Scoring version: `scoring-2026-11-29.6` (stored in every report as `scoring.scoring_version`, and shown in the score explanation and in the PDF).
+
+A report keeps the rules it was scored with. A report made with older rules says so ("Newer rules exist: scan again to use them"), so its numbers are never mistaken for the current rules. Bump `SCORING_VERSION` in `services/v7_scan.py` and `CURRENT_SCORING_VERSION` in the frontend (`src/screens/results/traceability.ts`) together on every rule change.
+
+| Version | What changed |
+|---|---|
+| `scoring-2026-11-28` | Check statuses, severity rulebook, role groups, score cap, honest N/A. A missing transition cost nothing. |
+| `scoring-2026-11-29` | The AI reviews every pair rated below 0.95 (was 0.85). A missing transition is a Minor issue: 0.5 of the point. Area = average of the neighbouring rate and the far-apart rate. |
+| `scoring-2026-11-29.2` | **Area = points earned ÷ checks counted** (Option A): every counted check weighs the same. See section 13. |
+| `scoring-2026-11-29.3` | **A missing link is decided by the whole pair**: two neighbouring parts whose overall rating is below 0.5. It costs 0.5 in Context, Operational and Logical, not in Numbers & data. Before, one area below 0.5 was enough, which flagged pairs that read fine. |
+| `scoring-2026-11-29.4` | **No missing link for a part under 40 words** (a heading, one line and a table). See section 15. |
+| `scoring-2026-11-29.5` | **A part under 40 words is never estimated from its rating.** See section 16. |
+| `scoring-2026-11-29.6` | **100 only when nothing lost a point**, and **reported statistics are compared**. See section 17. |
+The code is `manuscript_score`, `_check`, `enforce_severity`, `score_cap` and `scoring_summary` in `services/v7_scan.py`.
+How the pairs are chosen is in [PAIRING.md](PAIRING.md).
+
+## 1. Checks
+
+A **check** is one pair of sections judged for one of the four categories:
+
+| Category | In the report | What it asks |
+|---|---|---|
+| `objectives_alignment` | Context Alignment | Do the two sections serve the same aims? |
+| `methodology_fit` | Operational Alignment | Do they describe and use the same methods? |
+| `numeric_consistency` | Evidence Consistency (Numbers & data) | Do the figures agree? |
+| `claim_support` | Logical Support | Are the claims supported by the evidence? |
+
+Every check is worth **1 point**.
+
+## 2. The status of every check
+
+Each pair's `score_trace.checks` gives every category a `status` and the `rule` that decided it.
+
+| Status | Counted? | When |
+|---|---|---|
+| `evaluated` | Yes | The check was judged (by the AI, or by the model when it rated the pair 0.95 or more). |
+| `ai_failed` | Yes, marked as an estimate | The AI review did not finish, so the check rests on the model's rating alone. Counted in the category's `estimated`. |
+| `not_applicable` | No | The category does not apply: Numbers & data with no figures in one of the sections, or a pair found only by the whole-paper check, in the categories it does not contradict. |
+| `insufficient_evidence` | No | Too little text to rate, or no rating and no AI verdict to fall back on. |
+| `same_issue` | No | The same quoted sentence was already counted for another pair. |
+
+A check that is not counted neither lowers nor raises the score.
+
+## 3. The points a check earns
+
+| Rule | Points | When |
+|---|---|---|
+| `contradiction` | Critical 0, Moderate 0.25, Minor 0.5 | The AI quoted an inconsistency **in this category**. |
+| `pass_reviewed` | 1 | The AI reviewed the pair and found nothing it could quote in this category. |
+| `pass_model` | 1 | The model rated the pair 0.95 or more, so it counts as consistent without an AI review. |
+| `loose_link` | 0.5 | Two neighbouring sections loosely linked **as a whole** (overall rating below 0.5), with no transition between them, and the AI found nothing to quote. A Minor issue in Context, Operational and Logical (not Numbers & data: a transition does not change whether figures agree). A linking sentence to add is recommended. |
+| `no_figure_conflict` | 1 | Both sections hold figures, but not where the model reads. The headcount comparison, the AI review and the whole-paper check found no conflicting figures. |
+| `ai_failed` | 1 at a rating of 0.5 or more, otherwise the rating | The AI review did not finish. |
+| `subject_not_checked` | The rating | The AI cleared a neighbouring pair rated below 0.30 overall, but the check that both sections are about the same study did not answer. Without this rule, unrelated text that has nothing to contradict would score 100. |
+
+**A Critical contradiction never spills over.** It costs points only in the category it was charged to (plus any category the AI says the same quote also breaks, `also_failed`). The pair's other categories are judged on their own.
+
+**What costs points.**
+
+- **A verified inconsistency**, graded by the severity rulebook.
+- **A missing transition:** two neighbouring sections loosely linked as a whole (overall rating below 0.5) are a Minor issue, and earn 0.5 in Context, Operational and Logical (owner decisions of 2026-11-29). The recommended linking sentence fixes it. The same test decides both the half point and the linking-sentence recommendation, so the score and "To fix" always agree.
+- **The two fallbacks above**, where the AI could not give a verdict.
+
+A low model rating alone never costs points.
+
+**Which pairs the AI reviews.** Every pair the model rates below **0.95** is reviewed by the AI (owner decision of 2026-11-29; it was 0.85), so close-to-consistent pairs are checked for small term and figure differences too.
+
+## 4. The severity rulebook
+
+A grade is decided by what the AI can **quote** from the paper, never by the model's rating band. `enforce_severity` applies these rules to every verdict, and the rule used is stored in the verdict's `severity_rule`.
+
+| Grade | Rule | Points |
+|---|---|---|
+| Critical | Both sections are quoted, and the two statements cannot both be true about the same study (a different sample size, design or answer to an objective), or the two sections are about different studies. | 0 |
+| Moderate | A specific claim, method, aim or figure is quoted from one section and is clearly inconsistent with, or unsupported by, what the other section says or promises. | 0.25 |
+| Minor | A small but real difference in a quoted figure, term or name between the two sections. | 0.5 |
+| None | No quotable inconsistency. | 1 |
+
+- **Critical needs both sides.** A Critical grade with only one section quoted is lowered to Moderate, and the report says so.
+- **A grade needs a quote.** A grade with no verified quote at all becomes None.
+- **Quotes must be real.** Every quote must be found word for word in the section (`normalize_explanation`). A finding the AI could not quote is listed as `unverified` and never counted.
+- **"Different studies" needs three checks to agree.** See section 12.
+
+## 5. From checks to a category score
+
+Each category has two kinds of checks:
+
+- **Neighbouring pairs (`flow`):** a section and the one right after it.
+- **Far-apart pairs (`cross`):** these are grouped by their two roles. All methodology ↔ results pairs together are **one check**, scored at the lowest score in the group. Subsections therefore cannot inflate the number of checks (see PAIRING.md).
+
+```
+category = points earned ÷ checks counted × 100
+         = (neighbouring points + far-apart points) ÷ (neighbouring checks + far-apart groups) × 100
+overall  = average of the applicable categories, rounded up
+final    = overall, capped by the worst verified finding (section 6)
+```
+
+Every counted check weighs the same: 100 ÷ (checks counted) points of its category. Not applicable and not-rated checks are
+not counted (section 2), so they change neither the points nor the number of checks.
+
+Each counted check also shows what it is worth:
+
+- `category_points`: the points it adds to its category;
+- `category_points_lost`: what it cost that category;
+- `overall_points_lost`: what it cost the overall score.
+
+## 6. The score cap
+
+The per-check and per-category maths above never change. As the **very last step**, the worst verified finding sets a ceiling on
+the overall score (owner decision, 2026-11-29):
+
+| Worst verified finding | Highest possible overall score | Band |
+|---|---|---|
+| At least one Critical | **69** | Needs Revision |
+| No Critical, but at least one Moderate | **84** | Solid |
+| Only Minor, or none | no ceiling | (from the score) |
+
+- **Verified** means the grade survived the severity rulebook (section 4) on a pair the model rated. A grade the AI could not quote never sets a ceiling.
+- **A score already below the ceiling is kept.** For example, a paper at 60 with a Critical finding stays at 60.
+- **The report always says what happened**, in `scoring.score_cap`:
+
+```json
+"score_cap": {
+  "score": 69.0, "uncapped": 99.0, "applied": true,
+  "grade": "Critical", "ceiling": 69.0, "band": "Needs Revision", "pairs": ["P2"],
+  "note": "Overall Score: 69% (Capped from 99% due to Critical finding in P2)"
+}
+```
+
+When the score is already below the ceiling, `applied` is false and the note says so. For example: "Overall Score: 80% (already at or below the 84% ceiling set by the Moderate findings in P4 and P8)". With no Critical or Moderate finding, `grade` is null.
+
+**Why.** Without a cap, a design contradiction the AI quoted from both sections cost 1.79 points, and the paper scored 99 ("Strong"); see the worked example. Three decisions make one finding light in the maths:
+
+- **No spillover:** it costs only its own category.
+- **Grouping:** it is one of several far-apart groups.
+- **Nothing else cost points then:** this was before the 2026-11-29 rule that a missing transition costs half a point.
+
+The cap makes sure such a paper can never look strong.
+
+## 7. Honest "Not applicable"
+
+- **Numbers & data applies only when both whole sections hold figures.** Percentages, decimals, numbers of two or more digits and `n = …` count as figures. Years, citations, page and table numbers do not.
+- **When no pair qualifies, the category is N/A.** `score` is `"N/A"`, with `na_reason: "Not applicable: no numerical data"`.
+- **N/A is left out of the overall score.** It counts neither as 0 nor as full marks.
+- **No score.** When every area is N/A (nothing could be compared, for example every section is too short), `scoring.no_score` is true and the report shows **"No score"**, never a 0. `overall_coherence_score` stays 0 only for older clients.
+
+## 8. What the report keeps
+
+- **`scoring`:** the version, the severity rulebook, the score caps and the cap applied (`score_cap`), the check rules and statuses, how many checks had each status, how many were represented by their group, the categories that are N/A and why, and the limitations. Examples of limitations: pairs the AI could not review, AI suggestions left out because their sentence is not in the paper, and findings that could not be quoted.
+- **`manuscript_flow[].score_trace`:** every check of every pair, with its status, rule, rating, points and cost.
+- **`dimension_breakdown`:** per category, the counts behind the score (`flow`, `cross` with `pairs` and `groups`) and every check that lost points (`failures`). Each failure has a `reason`:
+  - `contradiction`: a quoted finding;
+  - `loose_link`: a missing transition;
+  - `estimate`: the AI could not finish, so the model's rating was used.
+
+  It also has the exact `rule`.
+
+**One calculation.** The score is calculated once, in the backend. The screen and the PDF only display it: the score cards, the overall breakdown, the area pop-ups and the PDF's pair and section tables all read `dimension_breakdown`, `scoring` and each pair's `score_trace`. Until 2026-11-29, the PDF's section tables recalculated pair points with older rules; `src/lib/scoreConsistency.test.ts` now checks that they match.
+
+## 9. Recommendations
+
+Each recommendation has:
+
+- `title`;
+- `severity` (the pair's grade; a linking sentence to add is "Minor": the missing transition costs 0.5 of the point in each area where it is loose);
+- `sections`;
+- `problem`;
+- `why_it_matters`;
+- `action`;
+- `passages`: the sentence to change, the sentence it disagrees with, or the sentence a new one goes next to, each with its `paragraph` and character range in the text the reader sees.
+
+A suggestion whose quoted sentence is not in the section is left out, and `scoring.limitations` says how many were left out.
+
+## 10. Worked example
+
+These are real numbers from `11_BAD_Operational_Alignment.docx` (scanned locally on 2026-11-29 with the local model and real Gemini), scored with
+`scoring-2026-11-29.3`. The same calculation is an automated test: `tests/test_score_math.py::test_paper_11_from_its_pairs_to_its_final_score`,
+with the pairs' verdicts (no manuscript text) in `tests/fixtures/paper11_pairs.json`.
+
+**1. The pairs.** The paper compared 13 pairs:
+
+- **6 neighbouring pairs.**
+- **7 far-apart pairs.** Each has a different role pair, so they make 7 groups.
+
+13 pairs × 4 areas = **52 possible checks**. Evidence does not apply to P5 and P7 (no figures in one of their sections), so **50 checks count**.
+
+**2. Every check.**
+
+| Pair | Kind | Context | Operational | Evidence | Logical |
+|---|---|---|---|---|---|
+| P1 abstract → introduction (overall 0.496) | neighbouring | 0.5 missing link | 0.5 missing link | 1 | 0.5 missing link |
+| P2 abstract ↔ methodology | far-apart | 1 | **0 Critical** | 1 | 1 |
+| P5 introduction → literature | neighbouring | 1 | 1 | not applicable | 1 |
+| P7 literature → methodology | neighbouring | 1 | 1 | not applicable | 1 |
+| P13 discussion → conclusion (overall 0.495) | neighbouring | 0.5 missing link | 0.5 missing link | 1 | 0.5 missing link |
+| P3, P4, P6, P8, P9, P10, P11, P12 | 3 neighbouring, 5 far-apart | 1 | 1 | 1 | 1 |
+
+In total: **43 checks earned 1, 6 earned 0.5, 1 earned 0, and 2 were not applicable.**
+
+**3. The finding behind the 0.** Pair P2 quotes both sections:
+
+- Abstract: "A quasi-experimental pre-test and post-test design was used with 120 Grade 8 students from two public high schools…"
+- Methodology: "The study used a qualitative phenomenological design based on in-depth interviews with 12 teachers."
+
+Both sides are quoted, and they cannot both be true, so the grade is **Critical**. It is charged only to Operational Alignment (no spillover).
+
+**4. The areas.** Each area is points earned ÷ checks counted.
+
+| Area | Neighbouring | Far-apart groups | Score |
+|---|---|---|---|
+| Context Alignment | 5 / 6 | 7 / 7 | (5 + 7) ÷ (6 + 7) = 12 ÷ 13 = **92.31** |
+| Operational Alignment | 5 / 6 | 6 / 7 | (5 + 6) ÷ (6 + 7) = 11 ÷ 13 = **84.62** |
+| Evidence Consistency | 4 / 4 | 7 / 7 | (4 + 7) ÷ (4 + 7) = 11 ÷ 11 = **100** |
+| Logical Support | 5 / 6 | 7 / 7 | (5 + 7) ÷ (6 + 7) = 12 ÷ 13 = **92.31** |
+
+**5. Overall before the cap.** (92.31 + 84.62 + 100 + 92.31) ÷ 4 = 92.31, rounded up to **93**.
+
+This is not the same as pooling all 50 checks: 46 ÷ 50 = 92.0. Pooling would weigh the Evidence area (11 checks) less than the
+others (13 checks), so the score keeps the average of the four areas (section 13).
+
+**6. The cap.** P2 is a verified Critical finding, so the ceiling is 69:
+
+> **Overall Score: 69% (Capped from 93% due to Critical finding in P2)**, band "Needs Revision".
+
+**7. What each pair cost.** One check is worth 100 ÷ 13 = 7.69 points in Context, Operational and Logical, and 100 ÷ 11 = 9.09 in Evidence.
+
+- **P2** costs 1.92 points: its Operational check earned 0, losing 7.69 in that area, ÷ 4 areas.
+- **P1** costs 2.88: half a point lost in Context, Operational and Logical: 3 × 3.85 = 11.54, ÷ 4 areas.
+- **P13** costs 2.88: half a point lost in Context, Operational and Logical (its Evidence check passed): 3 × 3.85 = 11.54, ÷ 4 areas.
+
+Together: 1.92 + 2.88 + 2.88 = 7.69 = 100 − 92.31. A pair's cost is shown on its recommendation and in its details.
+
+**8. The recommendation.**
+
+- `title`: "Research Design Conflict"
+- `severity`: Critical
+- `sections`: abstract, methodology
+- `action`: replace the highlighted sentence in "methodology" with the suggested revision
+- `passages`: the methodology sentence (paragraph 1, characters 0–107) and the abstract sentence it contradicts (paragraph 1, characters 268–464)
+
+**A correction.** On 2026-11-29 this example and a chat summary said "51 of 52 checks earned full points" and "uncapped 99". That was
+wrong on two counts:
+
+- **The total.** Evidence does not apply to two pairs, so 50 checks count, not 52.
+- **Old rules.** Those numbers came from the 2026-11-28 rules, under which a missing transition cost nothing.
+
+The paper was uncapped 91 with `scoring-2026-11-29`, 92 with `scoring-2026-11-29.2` (Option A), and is 93 with `scoring-2026-11-29.3` (missing links no longer cost in Numbers & data). It is capped to 69 every time.
+
+## 11. Before and after on the test papers
+
+Scored with `scoring-2026-11-28`, before the 0.95 review threshold and the missing-transition rule. These are the same AI verdicts for every paper (one scan each, 2026-11-29), scored three ways:
+
+- **Before:** the rules before Phase 2.
+- **Phase 2 uncapped:** the new rules without the cap.
+- **Final:** with the cap and the three-check rule for "different studies" (section 12).
+
+| Paper | Before | Phase 2 uncapped | Final | Why |
+|---|---|---|---|---|
+| 00 GOOD control | 84 | 100 | **100** Strong | no finding |
+| 05 PERFECT coherent | 88 | 100 | **100** Strong | no finding |
+| 06 PERFECT context | 92 | 100 | **100** Strong | no finding |
+| 07 PERFECT operational | 92 | 100 | **100** Strong | no finding |
+| 08 PERFECT evidence | 92 | 100 | **100** Strong | no finding |
+| 09 PERFECT logical | 88 | 100 | **100** Strong | no finding |
+| 01 BAD numerical | 91 | 92 | **69** Needs Revision | Critical in P1, P4, P5 |
+| 02 BAD unrelated sections | 57 | 74 | **69** Needs Revision | 11 Critical "different studies" (all three checks agree), plus 1 other Critical |
+| 03 BAD method/result/conclusion | 82 | 90 | **69** Needs Revision | Critical in P2, P3, P4, P5, P8, P11, P12 (the false "different studies" on P15 is overruled) |
+| 04 BAD citation problems | 63 | 95 | **100** Strong | The two false "different studies" findings are overruled. Its citation problems are reported in the citation audit, not in this score |
+| 10 BAD context | 73 | 81 | **69** Needs Revision | Critical in P1, P4, P5 |
+| 11 BAD operational | 90 | 99 | **69** Needs Revision | Critical in P2 |
+| 12 BAD evidence | 90 | 99 | **69** Needs Revision | Critical in P2 |
+| 13 BAD logical | 84 | 94 | **69** Needs Revision | Critical in P4, P10, P12, P13 |
+| B qualitative (planted) | 76 | 80 | **80** Solid | Moderate in P4, P8; already below 84 |
+
+### Rescanned with `scoring-2026-11-29`
+
+These numbers use the previous area formula (`scoring-2026-11-29`). The same verdicts under Option A (`scoring-2026-11-29.2`) are in section 13.
+
+7 of the papers were rescanned with the current rules. The other 9 stopped when the Gemini quota ran out.
+
+| Paper | 2026-11-28 rules | 2026-11-29 rules | Why |
+|---|---|---|---|
+| 00 GOOD control | 100 | **88** Strong | 3 loosely linked neighbouring pairs |
+| 05 PERFECT coherent | 100 | **90** Strong | 3 loosely linked neighbouring pairs |
+| 06 PERFECT context | 100 | **84** Solid | A quoted overclaim in the Conclusion (Moderate, so capped at 84) and 2 loose links |
+| 04 BAD citation problems | 100 | **75** Solid | 5 loose links and no findings; its citation problems are reported separately |
+| 01 BAD numerical | 69 | **69** | 3 Critical, 2 Moderate, 3 Minor (capped from 84) |
+| 03 BAD method/result/conclusion | 69 | **69** | 6 Critical, 4 Moderate (capped from 81) |
+| 02 BAD unrelated sections | 69 | **66** | 11 Critical "different studies" |
+
+## 12. "Different studies": three checks must agree
+
+The subject check asks whether two sections belong to the same study. A "different studies" finding is Critical, and Critical caps
+the score at 69, so one wrong AI answer must never decide it. The code is `apply_subject_check`, `fits_paper` and `topic_words` in
+`services/v7_scan.py`.
+
+The finding stands only when all three of these agree:
+
+1. **The first AI answer says "different".** This is the usual subject check, asked about every neighbouring pair the AI cleared
+   with an overall rating below 0.30.
+2. **The words say "different".** A section's topic words are its 30 most frequent words, cut to five letters so "spaced" and
+   "spacing" match. Common words, and words every paper uses such as "study", "results" or "respondents", are left out.
+   - At least one of the two sections must share **less than 15%** of its topic words with the rest of the paper (`OFF_TOPIC_BELOW`).
+   - A section with fewer than 8 topic words is too short to judge, so the words cannot confirm.
+3. **A second, stricter AI answer also says "different".** It is asked only when 1 and 2 already agree, and reminded that sections
+   of one study (background, theory, earlier studies, limitations) often use very different words.
+
+Every pair the first answer called different keeps how each check answered, in `manuscript_flow[].subject_check`:
+
+```json
+"subject_check": {
+  "first_ai": "different",
+  "topic_overlap": {"section_a": 0.2, "section_b": 0.7778},
+  "off_topic_below": 0.15,
+  "words_agree": false,
+  "second_ai": null,
+  "accepted": false,
+  "reason": "Overruled: the sections share topic words with the rest of the paper."
+}
+```
+
+An overruled pair stays cleared, and counts as checked: a loose link in it is an ordinary Minor issue (0.5, section 3), not an estimate.
+
+### On the 15 test papers
+
+The first AI answers come from the saved scans, the word check ran locally, and the second AI answer took **one** Gemini call.
+
+| Paper | Pair | Share of topic words also elsewhere in the paper | Second AI answer | Result |
+|---|---|---|---|---|
+| 02 unrelated sections | P1–P7, P10–P13 (11 pairs) | lowest side 0.05–0.10, every section at most 0.13 | different, all 11 | **kept** |
+| 04 citation problems | P5 introduction ↔ literature | 0.20 / 0.20 | not asked | **overruled** |
+| 04 citation problems | P6 introduction ↔ conclusion | 0.20 / 0.78 | not asked | **overruled** |
+| 03 method/result/conclusion | P15 discussion ↔ limitations | 0.57 / too short | not asked | **overruled** |
+
+### Limits of this check
+
+- **The threshold rests on a small sample.** Unrelated sections shared at most 13% of their topic words, and real ones at least 20%. The margin is narrow, so 15% should be checked again on real student papers.
+- **One kind of mismatch is not caught.** A paper whose halves come from two different studies, each half coherent on its own, shares words within each half, so the word check would not confirm.
+- **Very short sections are never called "different studies".** The words cannot judge them, so the check leans towards not penalising.
+
+## 13. The formula change: Option A (`scoring-2026-11-29.2`)
+
+Before this version, each area was the **average of two rates**: neighbouring points ÷ neighbouring checks, and far-apart points ÷ far-apart groups. Now each area is **points earned ÷ checks counted**. The four areas, the points per grade, the evidence rules, the pairing rules, the role grouping, the average of the areas, the rounding and the caps did not change. The comparison was approved on 2026-11-29 before the change was made.
+
+**Why.** "Points earned out of points possible" can be read at a glance, and every check weighs the same.
+
+**The exact difference.** For one area, with n neighbouring checks at rate rₙ and g far-apart groups at rate r_g:
+
+```
+previous − Option A = (rₙ − r_g) × (g − n) ÷ (2 × (n + g))
+```
+
+- **No difference** when n = g, or when both kinds score the same rate.
+- **The gap** is always smaller than half the gap between the two rates.
+
+This is checked by `tests/test_score_math.py::test_the_two_formulas_differ_by_exactly_the_documented_amount`.
+
+**What changes in the weighting.**
+
+- **Before:** "flow" (neighbouring checks) and "agreement" (far-apart groups) always counted 50/50.
+- **Now:** each kind counts in proportion to how many checks it has. In a paper with 21 neighbouring checks and 11 far-apart groups, flow is 66% of each area, so missing links cost a little more. In a paper with 7 and 8, they cost a little less.
+- **Dilution:** many easy far-apart checks could dilute weak flow. **Role grouping** bounds this: at most one far-apart check per role pair, and there are 14 role pairs. Repeating a role pair never changes the score (`test_repeating_one_role_pair_never_changes_the_score`).
+
+**The comparison on 16 papers** (same AI verdicts; uncapped → final):
+
+| Paper | Previous | Option A | Without grouping | Pooled 50-check style |
+|---|---|---|---|---|
+| 11 BAD operational | 91 → 69 | **92 → 69** | 92 → 69 | 91 → 69 |
+| 00 GOOD control | 88 | **91** | 92 | 91 |
+| 02 BAD unrelated | 66 | **64** | 64 | 57 |
+| 04 BAD citations | 75 | **73** | 73 | 74 |
+| 05, 09 PERFECT | 90 | **91** | 91 | 90 |
+| 07, 08 PERFECT | 93 | **94** | 94 | 93 |
+| B qualitative | 76 | **75** | 75 | 88 → 84 |
+| RESYNC (real thesis) | 96 | **95** | 98 | 93 |
+| 01, 03, 06, 10, 12, 13 | unchanged | unchanged | unchanged | within 6 |
+
+**Results:**
+
+- **Option A** stayed within 3 points of the previous formula, with no change of band. Every capped paper kept its final score.
+- **Without grouping**, papers with many subsections are inflated (the real thesis: 96 → 98).
+- **The pooled figure** can be 12 points off (paper B). So Option A keeps grouping and the average of the four areas.
+
+The comparison script is `resync_why_tmp/formula_compare.py` (not part of the app).
+
+**Older reports.** Reports scored with `scoring-2026-11-29` or earlier keep their numbers. The screen and the PDF show the formula they were scored with ("older report: the two kinds counted for half each"), and the version note asks for a new scan to use the current rules.
+
+## 14. A missing link is decided by the whole pair (`scoring-2026-11-29.3`)
+
+Before this version, a neighbouring pair was flagged as a missing link when **any one area** was rated below 0.5, even when the AI found nothing wrong and the pair read fine overall. On a real thesis scan, Discussion part 2 → Conclusions (overall 0.58) was flagged because its Operational rating alone was 0.45. Its recommended "linking sentence" was generic.
+
+**The rule now:** a missing link needs the **pair's overall rating below 0.5**. It costs 0.5 in Context, Operational and Logical, because it is about how ideas flow. It does not cost in Numbers & data: whether the figures agree does not depend on a transition. The same test decides the linking-sentence recommendation, so every flagged pair both loses its half point and gets its sentence.
+
+**Effect on the real thesis scan** (same verdicts, rescored):
+
+- **Linking sentences:** 4 pairs had them before, 2 now. Only Discussion part 1 → Methodology part 2 (overall 0.23) and Methodology part 2 → Results part 2 (0.44) remain.
+- **Score:** 92 before, 95 now.
+
+**Effect on paper 11:** the same two pairs are flagged (overall 0.496 and 0.495), now in 3 areas each instead of 4. The uncapped score goes from 92 to 93, and the final score stays 69.
+
+## 15. Short parts and whole-section reading (`scoring-2026-11-29.4`, prompt version 8)
+
+**Short parts.** A part with fewer than 40 words (`MIN_LINK_WORDS`), such as "Workload Interpretation" (a heading, one line introducing a
+scale, and a table), has too little text to tell whether a transition is missing. Such a pair is never flagged for a missing link and
+loses no half point for one. Contradictions are still checked as before. Each pair in the report now carries `words_a` and `words_b`.
+
+**The AI reads whole sections.** Before, the AI review saw only about 3,500 characters of each part: the end of the first and the start of
+the next for neighbours, and the start of each for far-apart parts. A problem in the middle of a section could be missed. Now it sees
+each part in full up to 9,000 characters (about 1,400 words, which covers nearly every thesis section). A longer part keeps its start,
+its middle and its end. Neighbours are still judged on how the first part ends and the next begins, but an inconsistency quoted from
+anywhere in either part counts. To keep each request a reasonable size, at most 6 pairs are reviewed per request (was 12). This uses
+more of the Gemini quota per scan. Saved verdicts from the old prompt are not reused (prompt version 8).
+
+## 16. Short parts keep the AI review's verdict (`scoring-2026-11-29.5`)
+
+A part under 40 words always gets a very low model rating, because there is too little text to rate. On a real scan,
+"Workload Interpretation" (11 words: a heading, one line and a table) → "Attention Design" was rated 0.18 overall. The AI review read
+both parts and found no problem. But the safety net for very low ratings (section 7: a pair rated below 0.30 earns its point only once
+the same-study check confirms it) used the 0.18 rating as an estimate instead. The pair lost about 0.78 of a point in three areas, and
+the cards said "1 pair estimated", although nothing was wrong in the paper.
+
+**The rule now:** when either part has fewer than 40 words, the safety net does not apply and the AI review's verdict stands. Such a
+pair is still sent to the same-study check, so a short part that is really about another study is still caught (Critical); only an
+unanswered check no longer costs points. Pairs of longer parts are unchanged.
+
+## 17. No rounding up to 100, and reported statistics compared (`scoring-2026-11-29.6`)
+
+**A real thesis scored 100 with a mistake in it.** The abstract reported intrinsic motivation as "F(6, 88.04) = 8.054", the results
+section as "F(6, 86.87) = 8.054". The AI review missed it: the line sat in the middle of a 3,300-word results section, which the review
+did not see (section 15), and the whole-paper check did not report it either.
+
+**Reported statistics are now compared directly** (`apply_stat_conflicts`), like headcounts: over the whole text of both parts of every
+pair. When both parts report the same test (F, t, r, H, U, z, χ²) with the same value (at least two decimals, so a match is no
+coincidence) but different degrees of freedom, it is a **Minor** issue in Numbers & data, quoted from both parts. The fix goes in the
+shorter part (usually the abstract or a summary, which repeats the results), and asks the student to check which is correct.
+
+**The AI review sees more of a long section.** A part is now read whole up to 20,000 characters (about 3,000 words), up from 9,000.
+
+**100 means nothing lost a point.** The overall score rounds up. On that thesis, (100 + 100 + 98.33 + 100) ÷ 4 = 99.58 would have
+rounded up to 100 despite the finding. Now a paper with any lost point gets at most **99** (`PERFECT_SHOWN_BELOW`). Rounding up below 100
+is unchanged.

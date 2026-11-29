@@ -17,7 +17,7 @@ def plain_text(value):
 
 
 STRICT_RULES = """STRICT RULES:
-0. You are a conservative academic auditor. Do not invent problems. Give the paper the benefit of the doubt: a pair is fine unless you can prove otherwise from the supplied text.
+0. You are a strict academic auditor. A thesis is never perfectly aligned: always look carefully for at least one Minor issue, such as the same thing named with different terms, a figure or name that differs, or a claim that goes slightly beyond what the other section supports. Every issue you report must still be quoted word for word from the supplied text; never invent one. If you find nothing you can quote, you must justify why this pair is flawless (see link_summary).
 1. Do not assume or mention research type.
 2. Do not demand specific structural changes or missing chapters.
 3. Do not use outside knowledge; use only supplied text and model scores.
@@ -26,11 +26,11 @@ STRICT_RULES = """STRICT RULES:
 6. Numbers: if a difference in numbers can be explained by legitimate research reasons (for example attrition or dropouts, missing responses, exclusion criteria, or a smaller group analysed than recruited), do NOT flag it as a contradiction. Only flag numeric inconsistencies if they are physically impossible (for example more people analysed than were ever recruited, percentages that cannot add up, or a total smaller than one of its parts).
 7. Evidence: every inconsistency and every recommendation MUST carry an exact quote copied word for word from the named section. If you cannot give the exact quote, do not report it.
 8. Different subjects: if the two sections are about completely different subjects, so that the second one does not continue, apply or answer what the first one is about (for example one is about coastal erosion and the other about heart surgery), that IS a direct mismatch, not just a low score. Grade it "Critical" with failed_dimension "objectives_alignment", and quote ONE sentence from each section that shows its subject. In "what" say plainly what each section is about, and in "why" say that the two sections do not belong to the same study. Sections that only cover different parts of the same study (for example methods and results of one topic) are NOT a mismatch, and neither is different wording for the same thing.
-9. If Section A and Section B use different vocabulary (for example "students" and "participants", or "users" and "respondents") but make logical sense together, you MUST return severity "None".
+9. Vocabulary: if Section A and Section B name the SAME thing with different terms (for example "students" in one and "participants" in the other, or two different names for the same instrument or variable), that IS a "Minor" issue: quote the term as used in each section. Different words for genuinely different things are not an issue.
 10. Only flag an issue if there is a direct, undeniable contradiction (for example Section A says 50 people and Section B says 100 people), a goal that is never addressed, or a completely missing logical step.
-11. If you have to stretch to find a contradiction, it is not a contradiction: set severity to "None". A low model score is never a reason to report a problem, and you must never report one only because the score is low."""
+11. Look hard, but do not stretch: a Critical or Moderate grade needs a direct contradiction or mismatch you can quote, and a Minor grade needs a real, quotable difference. A low model score is never a reason to report a problem, and you must never report one only because the score is low."""
 PAIR_PROMPT = """You are an objective logic auditor. Analyze Section A and Section B, two sections of the same manuscript.
-If the provided Overall Coherence score is below 0.85, determine whether there is a REAL logical inconsistency between them. A low score alone is not an inconsistency.
+If the provided Overall Coherence score is below 0.95, determine whether there is a REAL logical inconsistency between them. A low score alone is not an inconsistency.
 {rules}
 Write every user-facing sentence for an undergraduate student reading their own thesis: plain everyday words, short sentences, no technical or academic jargon. Always refer to the two sections by their real names, {a} and {b}, written like: the "{a}" section. Never write "Section A", "Section B", "A" or "B" in user-facing text, and say plainly what the student should look at or change.
 In user-facing text, never mention the model, PyTorch, or how scores are produced. Express any score as a whole-number percentage (e.g. 80%), never a raw decimal.
@@ -46,12 +46,12 @@ highlighted_inconsistencies (array of objects with section, quote, what, why),
 recommendations (array of objects with section, original_sentence, issue, recommended_revision, category),
 reference_list (array of objects with section, sentence),
 bridges (array of objects with section, placement, sentence).
-severity: assign "None" whenever the text flows logically and the second section addresses the goals the first one sets up. Assign "Critical", "Moderate" or "Minor" ONLY when there is a direct, undeniable contradiction or mismatch that you can quote from the supplied text, and you MUST quote it in highlighted_inconsistencies. "Critical" means the two sections directly contradict each other (quote both sides). "Moderate" means a specific claim, method, goal, or number in one section is clearly inconsistent with what the other section says or promises. "Minor" means a small but real discrepancy in a specific figure, term, or name between the two sections. A missing transition, loose wording, or a low score is NOT an inconsistency and must be "None". The one exception is rule 8: when the two sections are about completely different subjects, that is a "Critical" mismatch.
+severity: assign "None" whenever the text flows logically and the second section addresses the goals the first one sets up. Assign "Critical", "Moderate" or "Minor" ONLY when there is a direct, undeniable contradiction or mismatch that you can quote from the supplied text, and you MUST quote it in highlighted_inconsistencies. "Critical" means the two sections directly contradict each other (quote both sides). "Moderate" means a specific claim, method, goal, or number in one section is clearly inconsistent with what the other section says or promises. "Minor" means a small but real discrepancy in a specific figure, term, or name between the two sections. The same thing named with different terms in the two sections IS "Minor" (rule 9). A missing transition is not graded: it is handled by bridges (linking sentences to add), so it never changes severity. A low score alone is never an inconsistency. The one exception is rule 8: when the two sections are about completely different subjects, that is a "Critical" mismatch.
 failed_dimension says which part of the paper this issue belongs to, so pick the single best fit: "objectives_alignment" (the text drifts from the purpose or aims the paper sets up), "methodology_fit" (how the work was done does not match how it is described elsewhere), "numeric_consistency" (numbers, data, or figures conflict or are missing), "claim_support" (a statement is not backed up by the surrounding text). Use "none" when severity is "None".
 STRICT TRIAGE RULES: If you cannot quote a direct contradiction or mismatch (two sections about completely different subjects ARE a mismatch, see rule 8), you MUST set severity to "None" and deduct nothing: return ["No major inconsistencies found."] for highlighted_inconsistencies and empty arrays for recommendations and reference_list (bridges follow their own rule below). A low score alone is not an issue: sections about different parts of the same study naturally score low. FALSE ALARM OVERRIDE: If the provided score is low, but the text actually aligns logically, you MUST return severity "None", output "No major inconsistencies found." in highlighted_inconsistencies, and set recommendations to []. Do not hallucinate issues just because the score is low. You are the ultimate judge of logic. If it makes sense, pass it.
 Do not generate generic advice. Only give a recommendation that directly fixes an exact quote you found, and use that exact quote as its original_sentence. The culprit sentences below are only hints: use one only if it is part of a real issue.
 comparison is a quick side-by-side for the student: a_says is what the "{a}" section says about the point where the two sections disagree, and b_says is what the "{b}" section says about that same point. Each is ONE short phrase of at most 15 words, concrete (keep key terms and numbers from the text), with no advice. If one section says nothing about the point, write "does not mention it".
-link_summary is the one-line problem: at most 20 words, naming the mismatch between the two sections (for example: the "{a}" section promises X, but the "{b}" section never covers X). If they connect well, say so briefly. No advice or rewrite in link_summary.
+link_summary is the one-line problem: at most 20 words, naming the mismatch between the two sections (for example: the "{a}" section promises X, but the "{b}" section never covers X). If you set severity to "None", link_summary MUST justify why this pair is flawless: name the specific aims, terms and figures that match in both sections (at most 25 words); "they connect well" alone is not enough. No advice or rewrite in link_summary.
 For each recommendation, issue is the most important field: in one short sentence, name the specific inconsistency or missing link that this sentence creates between the two sections. Say what the sentence claims and what the other section says or lacks (for example: Section A promises X, but Section B only covers Y), quoting or closely paraphrasing both sides from the supplied text. Never describe the rewrite in issue, and never use vague wording such as "could be clearer" or "does not flow".
 Keep issue to ONE sentence of at most 20 words. recommended_revision must be ONE sentence of similar length to the original sentence (at most 40 words) that changes only what is needed to repair the issue; do not add new claims or extra clauses.
 recommended_revision then only repairs that issue. Recommendations that merely rephrase a sentence without a named issue are not allowed.
@@ -61,7 +61,7 @@ Recommend only revisions justified by the supplied text.
 Give one recommendation for each exact quote in highlighted_inconsistencies that you can fix, and do not combine passages.
 bridges are NEW linking sentences the student can ADD, the fastest way to connect two sections. Return exactly TWO bridges when severity is not "None", and ALSO when the sections are neighbors and the model's overall score is below 0.65 even though severity is "None" (a missing transition is not an inconsistency, so it carries no penalty). Otherwise return an empty array. The two bridges are one on each side: first section is exactly {a} with placement "end" (added after its last sentence), then section is exactly {b} with placement "start" (added before its first sentence). Each sentence is ONE plain sentence of at most 30 words written as natural thesis prose that states the concrete content link between the two sections: name the specific things in one section that the other section depends on, builds on, or applies (for example: the tables defined here store the data entered through the screens for batches and listings). NEVER mention section names or write meta phrases such as "this section", "the next section", "the previous section", "as discussed above", or "building on". Use only topics, terms, and numbers that appear in the supplied text; never invent facts, results, or numbers, and never copy an existing sentence. The student may already have added linking sentences from an earlier suggestion: if the text already ends or starts with a sentence that links the two sections, do NOT repeat or reword it; write a NEW sentence that links a different idea from each section. {bridges_note}
 A recommended revision must preserve the original sentence's meaning and repair only the inconsistency you quoted; never adopt the other section's topic."""
-FAR_VIEW_NOTE = "These two sections are NOT neighbors in the manuscript, and you see the START of each. Judge whether they are consistent with each other, and whether the later section carries through the goals, methods, and claims the earlier one sets up (for example: whether the methodology, results, and conclusions match the stated objectives)."
+FAR_VIEW_NOTE = "These two sections are NOT neighbors in the manuscript. You see each one in full (a very long section has part of its middle left out). Judge whether they are consistent with each other, and whether the later section carries through the goals, methods, and claims the earlier one sets up (for example: whether the methodology, results, and conclusions match the stated objectives)."
 BATCH_MAX_OUTPUT_TOKENS = 32768   # room for the answers of a whole batch
 
 
@@ -116,6 +116,18 @@ CATEGORY_SCORES = {"objectives": "objectives_alignment", "methodology": "methodo
 CATEGORY_ALIASES = {"claim": "claims", "claim_support": "claims", "numbers": "numeric",
                     "numeric_consistency": "numeric", "objectives_alignment": "objectives",
                     "methodology_fit": "methodology"}
+
+
+# An answer that fills the findings list with "None" or "No issue present." found nothing: it is neither a finding nor an
+# unverified one (it used to be counted as a "possible problem the AI could not quote").
+NO_ISSUE = re.compile(r"(?i)^(?:n/?a|none|nil|no(?:thing)?\b(?:\s+(?:major|real|significant|clear))?(?:\s+(?:issues?|inconsistenc\w*|problems?|contradictions?|mismatch\w*))?(?:\s+(?:is\s+)?(?:found|present|detected|identified))?)\W*$")
+
+
+def _pair_id(value):
+    """The pair number in an answer's pair_id. The AI often copies the block label ("PAIR 14") instead of the bare number ("14"),
+    which used to match no pair at all, so a batch answer was silently lost."""
+    digits = re.search(r"\d+", str(value or ""))
+    return digits.group() if digits else str(value)
 
 
 def _squash(text):
@@ -181,7 +193,7 @@ def normalize_explanation(raw, scores, role_a, text_a, role_b, text_b, adjacent=
     for item in raw.get("highlighted_inconsistencies", []) if isinstance(raw.get("highlighted_inconsistencies"), list) else []:
         if isinstance(item, dict):
             section = section_name(item.get("section"))
-            if (section and item.get("what") != "No major inconsistencies found."
+            if (section and not NO_ISSUE.match(str(item.get("what") or "").strip())
                     and all(isinstance(item.get(k), str) and item[k].strip() for k in ("what", "why"))):
                 quote = verified(section, item.get("quote"))
                 if quote:   # strict traceability: a finding whose exact words are not in the manuscript is never scored
@@ -256,16 +268,18 @@ async def _generate(prompt, max_tokens=None):
 
 
 def _pair_view(role_a, text_a, role_b, text_b, adjacent):
-    """What Gemini is shown of one pair: neighbors meet at the end of A and the start of B; far-apart sections show both starts."""
-    if adjacent:   # neighbors connect at their boundary: the end of the first section and the start of the next
-        return {"view_note": "You only see the END of Section A and the START of Section B, because that is where the two sections connect. Judge whether Section B follows from what Section A ends with.",
-                "label_a": "the end of that section", "label_b": "the start of that section", "bridges_note": "",
-                "text_a": gemini.truncate_tail(text_a), "text_b": gemini.truncate_text(text_b, 3500)}
-    # far-apart sections: the start of each carries its goals and topic
+    """What Gemini is shown of one pair: both sections whole (a very long one keeps its start, middle and end, gemini.section_view),
+    so an inconsistency in the middle of a section is seen too. Neighbours are still judged on how A ends and B begins."""
+    if adjacent:
+        return {"view_note": ("You see both sections in full (a very long section has part of its middle left out). They connect where "
+                              "Section A ends and Section B begins: judge whether Section B follows from how Section A ends, and report any "
+                              "inconsistency you can quote from anywhere in either section."),
+                "label_a": "the whole section", "label_b": "the whole section", "bridges_note": "",
+                "text_a": gemini.section_view(text_a), "text_b": gemini.section_view(text_b)}
     return {"view_note": FAR_VIEW_NOTE,
-            "label_a": "the start of that section", "label_b": "the start of that section",
+            "label_a": "the whole section", "label_b": "the whole section",
             "bridges_note": "These two sections are not neighbors, so bridges MUST be an empty array.",
-            "text_a": gemini.truncate_text(text_a, 3500), "text_b": gemini.truncate_text(text_b, 3500)}
+            "text_a": gemini.section_view(text_a), "text_b": gemini.section_view(text_b)}
 
 
 def valid_cached_explanation(value, names):
@@ -381,7 +395,7 @@ async def explain_batch(items):
                 raise ValueError("the answer has no pairs array")
             found = {}
             for entry in answered:
-                item = by_id.get(str(entry.get("pair_id"))) if isinstance(entry, dict) else None
+                item = by_id.get(_pair_id(entry.get("pair_id"))) if isinstance(entry, dict) else None
                 if item is None or item["id"] in found:
                     continue
                 try:
@@ -418,7 +432,7 @@ async def suggest_bridges_batch(items):
             answered = raw.get("pairs") if isinstance(raw, dict) else None
             found = {}
             for entry in answered if isinstance(answered, list) else []:
-                item = by_id.get(str(entry.get("pair_id"))) if isinstance(entry, dict) else None
+                item = by_id.get(_pair_id(entry.get("pair_id"))) if isinstance(entry, dict) else None
                 sentences = entry.get("bridges") if item is not None else None
                 if item is None or not isinstance(sentences, list):
                     continue
@@ -445,44 +459,58 @@ When the answer is false, also give subject_a and subject_b (each at most 10 wor
 Return JSON with one key, pairs: an array with one object per pair, in the same order, each with pair_id (the pair's number, copied exactly), same_subject (true or false), and when false subject_a, subject_b, quote_a, quote_b."""
 
 
+# The second, stricter look at pairs the first answer called different studies (see v7_scan.apply_subject_check).
+SUBJECT_CONFIRM_PROMPT = SUBJECT_BATCH_PROMPT.replace(
+    "Answer false only when they are about completely different subjects (for example coastal erosion and heart surgery).",
+    "A first review said these may be about different studies; check it carefully. Sections of ONE study often cover different aspects "
+    "of it: background, theory, earlier studies, methods, limitations or recommendations, and they can use very different words. That is "
+    "still the same study. Answer false only when the two sections could not possibly be parts of one paper (for example coastal erosion "
+    "and heart surgery).")
+
+
 def _squashed(value):
     return " ".join((value or "").split())
 
 
-async def check_subjects_batch(items):
+async def check_subjects_batch(items, answered=None, confirm=False):
     """In ONE call, finds the pairs whose two sections are about completely different subjects. Each item: id, role_a, text_a, role_b, text_b.
-    Returns {pair id: {subject_a, subject_b, quote_a, quote_b}} for pairs answered false whose quotes really are in the text."""
+    Returns {pair id: {subject_a, subject_b, quote_a, quote_b}} for pairs answered false whose quotes really are in the text.
+    `answered`, when given, receives the ids the AI really answered (same subject or not), so a failed call is not read as "same".
+    `confirm` asks the stricter second question (SUBJECT_CONFIRM_PROMPT), remembered apart from the first."""
+    answered = set() if answered is None else answered
     if not items:
         return {}
     # Each pair's answer is remembered, so scanning the same paper again gives the same result.
-    keys = {item["id"]: VerdictCache.fingerprint("subject-check", item["role_a"], gemini.truncate_text(item["text_a"], 2500),
+    keys = {item["id"]: VerdictCache.fingerprint("subject-check-confirm" if confirm else "subject-check", item["role_a"], gemini.truncate_text(item["text_a"], 2500),
                                                  item["role_b"], gemini.truncate_text(item["text_b"], 2500)) for item in items}
     saved = await VerdictCache.get_many(keys.values())
     known = {item["id"]: saved[keys[item["id"]]]["different"] for item in items
              if "different" in saved.get(keys[item["id"]], {})}
+    answered.update(known)
     items = [item for item in items if item["id"] not in known]
     if not items:
         return {key: value for key, value in known.items() if value}
     blocks = "\n".join(f'=== PAIR {item["id"]} ===\nFirst section: "{item["role_a"]}": {gemini.truncate_text(item["text_a"], 2500)}\n'
                        f'Second section: "{item["role_b"]}": {gemini.truncate_text(item["text_b"], 2500)}\n' for item in items)
-    prompt = SUBJECT_BATCH_PROMPT.replace("{pairs}", blocks)
+    prompt = (SUBJECT_CONFIRM_PROMPT if confirm else SUBJECT_BATCH_PROMPT).replace("{pairs}", blocks)
     by_id = {str(item["id"]): item for item in items}
     for attempt in range(1, EXPLAIN_ATTEMPTS + 1):
         try:
             raw = await _generate(prompt, max_tokens=BATCH_MAX_OUTPUT_TOKENS)
-            answered = raw.get("pairs") if isinstance(raw, dict) else raw if isinstance(raw, list) else None
-            if not isinstance(answered, list):
+            answered_list = raw.get("pairs") if isinstance(raw, dict) else raw if isinstance(raw, list) else None
+            if not isinstance(answered_list, list):
                 raise ValueError(f"no pairs answered: {str(raw)[:200]}")
             different = {}
-            for entry in answered:
-                item = by_id.get(str(entry.get("pair_id"))) if isinstance(entry, dict) else None
+            for entry in answered_list:
+                item = by_id.get(_pair_id(entry.get("pair_id"))) if isinstance(entry, dict) else None
                 if item is None or entry.get("same_subject") is not False:
                     continue
                 quote_a, quote_b = _squashed(entry.get("quote_a")), _squashed(entry.get("quote_b"))
                 subject_a, subject_b = _squashed(entry.get("subject_a")), _squashed(entry.get("subject_b"))
                 if quote_a and quote_b and subject_a and subject_b and quote_a in _squashed(item["text_a"]) and quote_b in _squashed(item["text_b"]):
                     different[item["id"]] = {"subject_a": subject_a, "subject_b": subject_b, "quote_a": quote_a, "quote_b": quote_b}
-            answered_ids = {str(entry.get("pair_id")) for entry in answered if isinstance(entry, dict)}
+            answered_ids = {_pair_id(entry.get("pair_id")) for entry in answered_list if isinstance(entry, dict)}
+            answered.update(item["id"] for item in items if str(item["id"]) in answered_ids)
             await VerdictCache.save_many({keys[item["id"]]: {"severity": "None", "different": different.get(item["id"])}
                                           for item in items if str(item["id"]) in answered_ids})
             return {**{key: value for key, value in known.items() if value}, **different}

@@ -1,0 +1,115 @@
+# How Resync pairs sections
+
+Rules version: `pairing-2026-11-28.2` (stored in every report as `pairing.rules_version`).
+The code is in `services/pairing.py`, `services/v7_scan.py` (`comparable_sections_report`, `select_pairs_to_explain`) and `services/v7_logic.py` (the model worker).
+
+## Who does what
+
+| Component | What it does | What it does NOT do |
+|---|---|---|
+| Parser (`services/parser.py`) | Finds the sections and gives each a role (abstract, introduction, objectives, literature, methodology, results, discussion, conclusion) from its heading. | It does not compare sections. |
+| Pairing rules (`services/pairing.py`, `v7_logic._select_pairs`) | Decide which pairs of sections are compared. | They are fixed rules, not a model. |
+| spaCy (blank English model with a sentence splitter) | Splits text into sentences, so the compared text starts and ends on a sentence. | It does **not** choose or pair sections. |
+| PyTorch model (MultiHeadMiniLM v7) | Rates every compared pair from 0 to 1 in four categories. | It does not choose which pairs exist. |
+| Gemini | Reviews the pairs the model rated below 0.95, the key far-apart pairs and every pair the user added, and quotes any real inconsistency. | It does not choose pairs. |
+| MPNet (all-mpnet-base-v2) | Feeds only the advisory AI-text indicator. | It plays no part in pairing or the coherence score. |
+
+## Step 1: which sections are compared
+
+`comparable_sections_report()` keeps a section only if it is real argument text. Every section left out is listed in `pairing.excluded_sections` with its reason:
+
+- **Reference list.** Its entries go to the citation audit instead.
+- **Front or back matter.** This covers acknowledgements, dedication, contents, lists of tables or figures, appendices and similar.
+- **Too little text.** The section has fewer than 5 words left after page numbers, table rows and repeated headers are removed.
+- **Not sentences.** The section is mostly table rows or diagram labels.
+
+## Step 2: which pairs are compared
+
+1. **Neighbouring pairs (`pair_type: "neighbour"`).** Every two sections that follow each other are compared, because the text should flow from one to the next.
+2. **Cross-section pairs (`pair_type: "cross_section"`).** Two sections that are far apart are compared only when their roles must agree. Each role pair in the table below comes with the relationship that is checked:
+
+| Roles | What is checked |
+|---|---|
+| objectives ↔ methodology | The methods described can actually answer the stated objectives. |
+| objectives ↔ results | The results report on each objective the paper set. |
+| objectives ↔ discussion | The discussion interprets the results against the stated objectives. |
+| objectives ↔ conclusion | The conclusion answers the objectives the paper set out. |
+| methodology ↔ results | The results come from the methods described: same design, participants, instruments and analysis. |
+| methodology ↔ discussion | The discussion stays within what the methods can support. |
+| methodology ↔ conclusion | The conclusions are supported by the methods that were used. |
+| introduction ↔ conclusion | The conclusion answers the problem raised in the introduction. |
+| abstract ↔ results | The abstract reports the same results. |
+| abstract ↔ conclusion | The abstract's conclusion matches the paper's conclusion. |
+| abstract ↔ methodology | The abstract describes the same methods. |
+| abstract ↔ objectives | The abstract states the same aims. |
+| results ↔ conclusion | The conclusion only claims what the results show. |
+| discussion ↔ conclusion | The conclusion agrees with how the discussion interpreted the results. |
+
+The last two rows were added on 2026-11-28. The model worker on Modal does not know them yet, so the API asks the worker to rate those pairs itself (`main._apply_pair_overrides`, `pairing.API_CROSS_ROLE_PAIRS`). No Modal redeploy is needed. When results and conclusion (or discussion and conclusion) sit next to each other, they are already a neighbouring pair.
+
+3. **When no role is recognised** (for example a paper split into equal parts), every pair is compared.
+4. **User pairs (`pair_type: "user"`).** These are pairs the user added before scanning (see below).
+5. **Whole-paper pairs (`pair_type: "whole_paper"`).** These are added after the check that reads the whole paper confirms two sections disagree, even though the rules did not pair them.
+
+Every other possible pair is listed in `pairing.pairs_not_compared`, with the reason it was not compared.
+
+### Grouping far-apart pairs by role
+
+A paper split into many subsections has many pairs of the same kind. For example, three methodology subsections and two results
+subsections make six methodology ↔ results pairs. In the score, all pairs with the same two roles form **one group that counts as one
+check**, at the **lowest** score in the group (`pairing.group_key`). Every pair is still compared and reviewed, and each pair's
+`score_trace` says which pair represents its group (`represented_by`). Pairs whose roles are unknown each count on their own.
+
+## Step 3: what text is compared
+
+The model reads about 170 words of each section:
+
+- **Neighbouring pairs:** the end of the first section against the start of the second, because that is where the link between them lives.
+- **Every other pair:** the start of both sections, which carries each section's topic.
+
+Each pair carries the exact text in `compared_passages`, with its location: `paragraph_start`, `paragraph_end`, `char_start` and `char_end` inside each section.
+
+Gemini receives more than this window: it reads the sections in full (see `services/v7_explain.py`).
+
+## Step 4: which pairs the AI reviews
+
+Each pair says whether the AI reviewed it, and why, in `ai_review`.
+
+| Reviewed when | Not reviewed when |
+|---|---|
+| The model rated it below 0.95. | The model rated it 0.95 or more, which counts as consistent. |
+| It is one of the key far-apart pairs (objectives ↔ conclusion, methodology ↔ results, …), which are always reviewed. | One of the sections had too little text to rate. |
+| The user added it. | The AI review did not finish. The result then rests on the model's rating and the report says so. |
+
+## User choices
+
+A scan request can carry pair choices as `pair_overrides`. Upload endpoints take it as a JSON form field.
+
+```json
+{"include": [["Introduction", "Results"]], "exclude": [["Abstract", "Introduction"]]}
+```
+
+- **Matching names.** Names match the section names, ignoring case. A name that is not found is ignored, and `pairing.user_changes.notes` says so.
+- **Adding pairs.** Up to 10 pairs can be added. An added pair is rated exactly as the rules rate a far-apart pair (the start of each section), it is always reviewed by the AI, and it is marked `user_modified: "included"`.
+- **Adding a pair the rules already compare.** Nothing changes, and the pair is not marked.
+- **Removing pairs.** A removed pair is neither compared nor scored. It appears in `pairs_not_compared` as "You removed this pair."
+- **Removing neighbouring pairs.** This adds a warning, because the flow between those sections is then not checked.
+- **A pair both added and removed.** It is removed.
+
+## Reproducibility
+
+Each report stores:
+
+- `pairing.rules_version`;
+- the full rule text;
+- the sections compared and their roles;
+- the sections left out;
+- every pair compared, with its reason, relationship, compared text and location, model ratings and AI verdict;
+- every pair not compared;
+- the user's changes.
+
+A report is still deleted when the student leaves it (see the Terms). Keeping a text-free record after deletion is an open decision.
+
+## Keeping the rules in step
+
+`services/pairing.py` copies the worker's cross-section role table (`WORKER_CROSS_ROLE_PAIRS`), the window size and the window functions from `services/v7_logic.py`. In production, `v7_logic.py` runs in the Modal worker. The test `tests/test_pairing_rules.py::test_the_rules_match_the_model_worker` fails if the two copies drift apart.

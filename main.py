@@ -35,8 +35,10 @@ from services.notification import NotificationDeliveryService
 from services.credits import credits_service
 from services.scoring import compute_citation_integrity
 from services.section_cache import SectionCache
-from services.v7_scan import (comparable_sections, merge_repeated_sections, manuscript_preview_sections, assemble_flow, explain_flow,
-                              four_part_score, manuscript_score, band, MIN_SECTION_WORDS)
+from services import pairing
+from services.v7_scan import locate_recommendations
+from services.v7_scan import (comparable_sections, comparable_sections_report, merge_repeated_sections, manuscript_preview_sections, assemble_flow, explain_flow,
+                              model_averages, manuscript_score, scoring_summary, band, MIN_SECTION_WORDS, main_far_pairs, RECOMMENDATION_THRESHOLD)
 from services.reference_parser import extract_intext_citations
 from services.gemini import scan_context, scan_status_message, AIQuotaReached, AI_LIMIT_MESSAGE, quota_reached
 from services.gemini import scan_user
@@ -420,7 +422,7 @@ async def analyze_v7(req: V7AnalyzeRequest, user_id: str = Depends(get_authentic
 
         manuscript_flow = assemble_flow(sections, result["pairs"])
         findings, recommendations, synthesis = await explain_flow(sections, manuscript_flow)
-    _, dimensions, dimension_weights = four_part_score(manuscript_flow)
+    dimensions, dimension_weights = model_averages(manuscript_flow)
     score, breakdown = manuscript_score(manuscript_flow, result.get("transition_averages"))
     return {"result_version": "v7", "manuscript_score": score, "dimension_breakdown": breakdown,
             "dimensions": dimensions, "dimension_weights": dimension_weights,
@@ -516,6 +518,12 @@ class ScanRequest(BaseModel):
         default=None,
         description="Optional URL to a style reference document (reserved for future use)."
     )
+    pair_overrides: Optional[Dict[str, List[List[str]]]] = Field(
+        default=None,
+        description=('Optional pairs of section names to add or remove before the scan: '
+                     '{"include": [["Objectives", "Conclusion"]], "exclude": [["Abstract", "Introduction"]]}. '
+                     "Removed pairs are not compared or scored; added pairs are rated, always reviewed by the AI and marked."),
+    )
 
 
 class InconsistencyReport(BaseModel):
@@ -548,6 +556,16 @@ class RecommendationReport(BaseModel):
     issue: str = ""
     kind: Literal["edit", "add"] = "edit"
     placement: Optional[Literal["start", "end"]] = Field(default=None, exclude_if=lambda value: value is None)
+    # For a linking sentence to add: the prose sentence it goes right after ("end") or right before ("start").
+    anchor_sentence: Optional[str] = Field(default=None, exclude_if=lambda value: value is None)
+    # Phase 2: a short title, the pair's grade, the problem, why it matters, the action, and the quoted passages with where they are.
+    title: Optional[str] = Field(default=None, exclude_if=lambda value: value is None)
+    severity: Optional[str] = Field(default=None, exclude_if=lambda value: value is None)
+    sections: Optional[List[str]] = Field(default=None, exclude_if=lambda value: value is None)
+    problem: Optional[str] = Field(default=None, exclude_if=lambda value: value is None)
+    why_it_matters: Optional[str] = Field(default=None, exclude_if=lambda value: value is None)
+    action: Optional[str] = Field(default=None, exclude_if=lambda value: value is None)
+    passages: Optional[List[Dict[str, Any]]] = Field(default=None, exclude_if=lambda value: value is None)
     recommended_revision: str
     recommendation_text: str
     recommendation_priority: str
@@ -627,6 +645,9 @@ class ScanResponse(BaseModel):
     dimension_breakdown: Optional[Dict[str, Dict[str, Any]]] = None
     rescan_unchanged: bool = False  # this exact text was scanned before: nothing in the manuscript has changed since
     structure_note: Optional[str] = None  # set when the paper had no usual headings, so the report can say how it was split
+    pairing: Optional[Dict[str, Any]] = Field(default=None, exclude_if=lambda value: value is None)  # the pairing rules, the sections left out and the pairs not compared (services/pairing.py)
+    # The scoring rules used (severity rulebook, check rules and statuses), the status counts and what the score could not cover.
+    scoring: Optional[Dict[str, Any]] = Field(default=None, exclude_if=lambda value: value is None)
     ai_text_indicator: Optional[AITextIndicatorReport] = None
     db_save_status: str
     notification_dispatched: bool
@@ -860,8 +881,9 @@ async def _execute_scan_pipeline(
 
     # Score physical neighbors after merging repeated literal headings.
     # A reference list is not prose, so it has no meaningful link to the section before it.
-    sections = comparable_sections(parsed_sections, section_order, section_roles)
+    sections, excluded_sections = comparable_sections_report(parsed_sections, section_order, section_roles)
     structure_note = _structure_note(parse_result.get("structure"), len(sections))
+    pair_choices = pairing.resolve_overrides(req.pair_overrides, sections)
     # The citation audit is network-bound and independent of the model, so it starts now and runs while the local
     # model rates the sections. The Gemini reviews and the AI-text check then run at the same time too; nothing is
     # saved until all of them have finished (Step 6).
@@ -876,7 +898,10 @@ async def _execute_scan_pipeline(
     try:
         # The model rates every pair of sections; section roles tell it which far-apart pairs should agree.
         ml_result = await asyncio.to_thread(ml_client.analyze_v7, [{**section, "role": section_roles.get(section["name"])} for section in sections])
-        manuscript_flow = assemble_flow(sections, ml_result["pairs"])
+        manuscript_flow = assemble_flow(sections, await _apply_pair_overrides(ml_result["pairs"], sections, pair_choices, section_roles))
+        added = pairing.user_added_pairs(pair_choices, sections, section_roles)
+        for pair in manuscript_flow:
+            pair["user_included"] = (pair["index_a"], pair["index_b"]) in added
         (inconsistencies_data, recommendations, ai_synthesis), ai_text_result = await asyncio.gather(
             explain_flow(sections, manuscript_flow, section_roles, full_check_task=full_check_task),
             asyncio.to_thread(ml_client.analyze_ai_text, {section["name"]: section["text"] for section in sections}),
@@ -888,8 +913,14 @@ async def _execute_scan_pipeline(
             full_check_task.cancel()
         await asyncio.gather(*(task for task in (citation_task, full_check_task) if task is not None), return_exceptions=True)
         raise
-    _, dimensions, dimension_weights = four_part_score(manuscript_flow)
+    # Why each pair was compared, what it checks, the exact text compared and why the AI did or did not review it. The roles it
+    # adds are also what groups the far-apart pairs in the score, so it runs first.
+    pairing.annotate_flow(manuscript_flow, sections, section_roles, main_far_pairs(manuscript_flow, sections, section_roles),
+                          RECOMMENDATION_THRESHOLD)
+    dimensions, dimension_weights = model_averages(manuscript_flow)
     overall_score, breakdown = manuscript_score(manuscript_flow, ml_result.get("transition_averages"))
+    pairing_info = pairing.pairing_summary(manuscript_flow, sections, section_roles, excluded_sections, pair_choices)
+    scoring_info = scoring_summary(manuscript_flow, breakdown, (ai_synthesis or {}).get("review_status"))
 
     # ------------------------------------------------------------------
     # Step 5 – Citation Audit (result of the task started above)
@@ -926,6 +957,8 @@ async def _execute_scan_pipeline(
         },
     }
 
+    preview_sections = manuscript_preview_sections(sections, parse_result)
+    locate_recommendations(recommendations, preview_sections)   # paragraph numbers in the text the reader sees
     result = ScanResponse(
         status="completed",
         analysis_run_id=analysis_run_id,
@@ -936,7 +969,7 @@ async def _execute_scan_pipeline(
         result_version="v7",
         overall_coherence_score=overall_score,
         sections_analyzed=[section["name"] for section in sections],
-        manuscript_sections=manuscript_preview_sections(sections, parse_result),
+        manuscript_sections=preview_sections,
         access={"unlocked": False, "unlock_cost": 1, "locked_counts": {
             "sections": max(0, len(sections) - 1),
             "recommendations": max(0, len(recommendations) - 2),
@@ -961,6 +994,8 @@ async def _execute_scan_pipeline(
         score_breakdown=ScoreBreakdown(**score_breakdown_dict),
         dimension_breakdown=breakdown,
         structure_note=structure_note,
+        pairing=pairing_info,
+        scoring=scoring_info,
         rescan_unchanged=rescan_unchanged,
         ai_text_indicator=AITextIndicatorReport(**ai_text_result),
         credits_remaining=credits_remaining,
@@ -1278,6 +1313,7 @@ async def upload_and_start_scan(
     doc_url: Optional[str] = Form(None, description="Optional Google Docs source URL"),
     template_toc: Optional[str] = Form(None, description="Optional JSON array string of Department TOC headers"),
     style_reference_url: Optional[str] = Form(None, description="Optional style reference URL"),
+    pair_overrides: Optional[str] = Form(None, description='Optional JSON: {"include": [[a, b]], "exclude": [[a, b]]} section names'),
     authenticated_user_id: str = Depends(get_authenticated_user_id),
 ) -> ScanJobResponse:
     """
@@ -1316,6 +1352,7 @@ async def upload_and_start_scan(
         filename=file.filename,
         template_toc=parsed_toc,
         style_reference_url=style_reference_url,
+        pair_overrides=_parse_pair_overrides(pair_overrides),
     )
 
     reservation = _reserve_scan(req.user_id, len(file_bytes))
@@ -1359,6 +1396,7 @@ async def upload_and_run_scan(
     manuscript_title: Optional[str] = Form(None, description="Optional manuscript title"),
     template_toc: Optional[str] = Form(None, description="Optional JSON array string of Department TOC headers"),
     style_reference_url: Optional[str] = Form(None, description="Optional style reference URL"),
+    pair_overrides: Optional[str] = Form(None, description='Optional JSON: {"include": [[a, b]], "exclude": [[a, b]]} section names'),
     authenticated_user_id: str = Depends(get_authenticated_user_id),
 ) -> ScanResponse:
     """
@@ -1396,6 +1434,7 @@ async def upload_and_run_scan(
         filename=file.filename,
         template_toc=parsed_toc,
         style_reference_url=style_reference_url,
+        pair_overrides=_parse_pair_overrides(pair_overrides),
     )
 
     reservation = _reserve_scan(req.user_id, len(file_bytes))
@@ -1548,11 +1587,13 @@ async def discard_scan(scan_id: str, authenticated_user_id: str = Depends(get_au
     return {"discarded": True}
 
 
-EMPTY_REPORT_MESSAGE = "This report has no recommendations to unlock, so there is nothing to pay for and no credit was used."
+EMPTY_REPORT_MESSAGE = "This report has nothing more to show, so there is nothing to pay for and no credit was used."
 
 
 async def _nothing_to_unlock(scan_id: str, user_id: str) -> bool:
-    """True for a finished report that is still locked and holds no recommendation, so unlocking would reveal nothing.
+    """True for a finished report that is still locked and holds nothing the lock hides: no recommendation, no section after the first
+    and no citation (services/scan_access.locked_scan_view). A report with no recommendations still hides the rest of the manuscript
+    and the citation checks, so it can be unlocked (owner decision 2026-11-29).
     Best effort: any problem reading the row answers False and the normal unlock goes ahead."""
     try:
         client = DatabasePersistenceService.get_client()
@@ -1561,7 +1602,10 @@ async def _nothing_to_unlock(scan_id: str, user_id: str) -> bool:
         row = rows[0] if rows else None
         if not row or row.get("analysis_run_is_unlocked") or not isinstance(row.get(RUN_RESULT), dict):
             return False
-        recommendations = row[RUN_RESULT].get("recommendations") or []
+        result = row[RUN_RESULT]
+        if len(result.get("manuscript_sections") or []) > 1 or result.get("citations"):
+            return False
+        recommendations = result.get("recommendations") or []
         return not any(isinstance(item, dict) and str(item.get("recommended_revision") or "").strip() for item in recommendations)
     except Exception:
         logger.exception("Could not check whether scan %s has anything to unlock", scan_id)
@@ -1589,6 +1633,57 @@ async def unlock_scan(scan_id: str, authenticated_user_id: str = Depends(get_aut
 
 import httpx
 import re
+
+
+def _parse_pair_overrides(value: Optional[str]) -> Optional[Dict[str, List[List[str]]]]:
+    """The pair choices sent with an upload as a JSON form field; anything unreadable is ignored (the default pairs are used)."""
+    if not value:
+        return None
+    try:
+        parsed = json.loads(value)
+    except Exception:
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    return {key: [list(map(str, entry)) for entry in parsed.get(key) or [] if isinstance(entry, (list, tuple))]
+            for key in ("include", "exclude")}
+
+
+async def _apply_pair_overrides(pairs: List[Dict[str, Any]], sections: List[Dict[str, Any]],
+                                choices: Dict[str, Any], roles: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
+    """Removes the pairs the user took out and rates the pairs the user added (the model only returns the pairs its rules keep).
+    It also rates the far-apart pairs required by the API's own role rules (pairing.API_CROSS_ROLE_PAIRS, such as results and
+    conclusion), which the deployed worker does not pair yet. An added far-apart pair is rated exactly as the rules rate one:
+    the start of the first section against the start of the second."""
+    # older worker answers may leave out the indexes of neighbours: a missing index means "this position and the next"
+    pairs = [{**pair, "index_a": pair.get("index_a", position), "index_b": pair.get("index_b", pair.get("index_a", position) + 1)}
+             for position, pair in enumerate(pairs)]
+    required = [item for item in pairing.rule_pairs_to_rate(sections, roles or {}, {(p["index_a"], p["index_b"]) for p in pairs})
+                if item not in choices["exclude"]]
+    if not choices["include"] and not choices["exclude"] and not required:
+        return pairs   # nothing to add or remove: the worker's pairs exactly as they came
+    kept = [pair for pair in pairs if (pair["index_a"], pair["index_b"]) not in choices["exclude"]]
+    have = {(pair["index_a"], pair["index_b"]) for pair in kept}
+    missing = sorted({item for item in choices["include"] if item not in have} | set(required))
+
+    async def rate(i: int, j: int) -> Optional[Dict[str, Any]]:
+        first, second = sections[i], sections[j]
+        text_a = first["text"] if j == i + 1 else pairing.head_window(first["text"])
+        result = await asyncio.to_thread(ml_client.analyze_v7, [{"name": first["name"], "text": text_a, "role": None},
+                                                                {"name": second["name"], "text": second["text"], "role": None}])
+        rated = (result.get("pairs") or [None])[0]
+        if not rated or not rated.get("scores"):
+            return None
+        return {**rated, "index_a": i, "index_b": j, "adjacent": j == i + 1, "section_a": first["name"], "section_b": second["name"]}
+
+    results = await asyncio.gather(*(rate(i, j) for i, j in missing), return_exceptions=True)
+    for outcome, (i, j) in zip(results, missing):
+        if isinstance(outcome, dict):
+            kept.append(outcome)
+        else:
+            what = "that added pair" if (i, j) in choices["include"] else "that required pair"
+            choices["notes"].append(f'"{sections[i]["name"]}" and "{sections[j]["name"]}" could not be rated, so {what} was left out.')
+    return sorted(kept, key=lambda pair: (pair["index_a"], pair["index_b"]))
 
 
 def _structure_note(structure: Optional[str], parts: int) -> Optional[str]:
