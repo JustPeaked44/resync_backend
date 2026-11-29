@@ -883,6 +883,14 @@ async def _execute_scan_pipeline(
     # A reference list is not prose, so it has no meaningful link to the section before it.
     sections, excluded_sections = comparable_sections_report(parsed_sections, section_order, section_roles)
     structure_note = _structure_note(parse_result.get("structure"), len(sections))
+    # The general objective, found by its wording wherever it is stated ("This study aims to...", "The general objective is..."). When
+    # no section is headed as the objectives, the section stating it takes the objectives role, so "Parts that must agree" compares
+    # it with the methodology, results, discussion, conclusion and abstract; every AI pair review is also told what it is.
+    from services import objectives as _objectives
+    from services import v7_explain as _v7_explain
+    objective_info = _objectives.with_objective_role(sections, section_roles)
+    section_roles, paper_objective = objective_info["roles"], objective_info["objective"]
+    _v7_explain.PAPER_OBJECTIVE.set(paper_objective)
     pair_choices = pairing.resolve_overrides(req.pair_overrides, sections)
     # The citation audit is network-bound and independent of the model, so it starts now and runs while the local
     # model rates the sections. The Gemini reviews and the AI-text check then run at the same time too; nothing is
@@ -920,6 +928,7 @@ async def _execute_scan_pipeline(
     dimensions, dimension_weights = model_averages(manuscript_flow)
     overall_score, breakdown = manuscript_score(manuscript_flow, ml_result.get("transition_averages"))
     pairing_info = pairing.pairing_summary(manuscript_flow, sections, section_roles, excluded_sections, pair_choices)
+    pairing_info["general_objective"] = paper_objective and {key: paper_objective[key] for key in ("section", "sentence") if key in paper_objective}
     scoring_info = scoring_summary(manuscript_flow, breakdown, (ai_synthesis or {}).get("review_status"))
 
     # ------------------------------------------------------------------

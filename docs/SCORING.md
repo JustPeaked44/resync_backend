@@ -441,3 +441,23 @@ shorter part (usually the abstract or a summary, which repeats the results), and
 **100 means nothing lost a point.** The overall score rounds up. On that thesis, (100 + 100 + 98.33 + 100) ÷ 4 = 99.58 would have
 rounded up to 100 despite the finding. Now a paper with any lost point gets at most **99** (`PERFECT_SHOWN_BELOW`). Rounding up below 100
 is unchanged.
+
+## 18. The general objective is found by its wording (prompt version 10)
+
+"Parts that must agree" compares the objectives with the methodology, results, discussion, conclusion and abstract. Before, a section
+only counted as the objectives when its heading said so ("Objectives", "Statement of the Problem", "Purpose"...). A paper that states
+its aim inside the introduction or the rationale ("This study aims to...") had no objectives part, so its aim was never compared.
+
+`services/objectives.py` now finds the sentence that states the general objective by its wording, whatever the research type: "the
+general/main objective", "the purpose of this study is", "this study aims/seeks to", "it had three objectives", "the research question
+was", "this study examined/tested whether", "Objective:". A section headed as the objectives always wins. Results, discussion and
+conclusion are never taken as the objective (they report on it), and the abstract only when nothing else states the aim.
+
+- When no section is headed as the objectives, the section that states the objective takes the **objectives role**, so the usual
+  must-agree pairs are made with it.
+- Every AI pair review is told the objective and asked to report a section that states a different aim, reports on something the
+  objective does not cover, or leaves it unanswered where it should answer it.
+- The report holds it in `pairing.general_objective` and "What we checked" shows it.
+
+On the 18 saved test papers, the objective was found in all 18 (8 by a heading or the introduction's "It had three objectives", 4 only
+in the abstract, the rest in the introduction).

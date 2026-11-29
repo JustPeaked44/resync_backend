@@ -1,6 +1,7 @@
 """Strict, torch-free Gemini explanations of v7-scored neighbor pairs."""
 
 import asyncio
+import contextvars
 import difflib
 import json
 import logging
@@ -267,9 +268,29 @@ async def _generate(prompt, max_tokens=None):
     return json.loads(response.json()["candidates"][0]["content"]["parts"][0]["text"])
 
 
+# The paper's general objective (services/objectives.py), set once per scan. Every pair review is told what it is, so a section that
+# drifts from the aim or contradicts it is reported, whichever sections are compared and whatever the paper calls its objectives.
+PAPER_OBJECTIVE = contextvars.ContextVar("paper_objective", default=None)
+
+
+def _objective_note():
+    found = PAPER_OBJECTIVE.get()
+    if not found or not found.get("sentence"):
+        return ""
+    return (f" The paper's general objective, as stated in its \"{found['section']}\" section, is: \"{found['sentence'][:600]}\". "
+            "If either section states a different aim, reports on something the objective does not cover, or leaves the objective "
+            "unanswered where it should answer it (results, discussion, conclusion, abstract), report it with a quote.")
+
+
 def _pair_view(role_a, text_a, role_b, text_b, adjacent):
     """What Gemini is shown of one pair: both sections whole (a very long one keeps its start, middle and end, gemini.section_view),
     so an inconsistency in the middle of a section is seen too. Neighbours are still judged on how A ends and B begins."""
+    view = _section_pair_view(role_a, text_a, role_b, text_b, adjacent)
+    view["view_note"] += _objective_note()
+    return view
+
+
+def _section_pair_view(role_a, text_a, role_b, text_b, adjacent):
     if adjacent:
         return {"view_note": ("You see both sections in full (a very long section has part of its middle left out). They connect where "
                               "Section A ends and Section B begins: judge whether Section B follows from how Section A ends, and report any "
