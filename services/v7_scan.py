@@ -26,9 +26,9 @@ OVERALL_POWER = float(os.getenv("OVERALL_POWER", "1"))  # 1 = plain average of t
 # A failed check still earns part of a point so the four categories do not all drop by the same step when one pair is weak:
 # a contradiction keeps this share of the point by severity; a loose link keeps its own rating for that category (under 0.5).
 CONTRADICTION_CREDIT = {"Critical": 0.0, "Moderate": 0.25, "Minor": 0.5}
-LOOSE_LINK_CREDIT = 0.5   # a loosely linked neighbouring pair (no transition) earns this much, like a Minor finding
-# The area a missing transition costs in: Logical Support, how one part leads to the next. A missing link is one problem, so it is
-# charged once; it says nothing about the context, the methods or the figures (owner decision 2026-11-29, scoring-2026-11-29.7).
+LOOSE_LINK_CREDIT = 1.0   # a missing transition is a writing tip, not a disagreement between parts: it keeps its point (scoring-2026-11-29.8)
+# The area a missing transition is recorded in: Logical Support, how one part leads to the next. It is recorded once, as a tip with a
+# linking sentence; since scoring-2026-11-29.8 it costs no point, because the score measures whether the parts agree, not style.
 LINK_AREAS = ("claim_support",)
 # A part with fewer words than this (a heading and one line before a table) cannot be judged for a missing link: there is not
 # enough text to tell whether a transition is missing, so it is never flagged or charged for one.
@@ -151,14 +151,15 @@ def overall_from(values, power=None):
 
 
 PERFECT_SHOWN_BELOW = 99.0   # the highest overall score a paper with any lost point can get (scoring-2026-11-29.6)
-SCORING_VERSION = "scoring-2026-11-29.7"   # a missing link costs in Logical Support only. Bump on every rule change.
+SCORING_VERSION = "scoring-2026-11-29.8"   # a missing link is a writing tip and costs no point. Bump on every rule change.
 # History: scoring-2026-11-28 (statuses, rulebook, caps), scoring-2026-11-29 (review below 0.95, missing transition 0.5,
 # area = average of the neighbour rate and the far-apart rate), scoring-2026-11-29.2 (area = points / checks),
 # scoring-2026-11-29.3 (missing link = whole pair rated below 0.5, costs 0.5 in Context, Operational and Logical only),
 # scoring-2026-11-29.4 (no missing link when either part has fewer than 40 words),
 # scoring-2026-11-29.5 (a pair with a part under 40 words the AI cleared keeps its point: the low-rating safety net does not apply),
 # scoring-2026-11-29.6 (overall 100 only when every area is 100, else at most 99; a test statistic reported two ways is a Minor issue),
-# scoring-2026-11-29.7 (a missing link costs half a point in Logical Support only, not in Context and Operational too).
+# scoring-2026-11-29.7 (a missing link costs half a point in Logical Support only, not in Context and Operational too),
+# scoring-2026-11-29.8 (a missing link is a writing tip with a linking sentence and costs no point: the score is about agreement).
 GRADED = ("Critical", "Moderate", "Minor")
 
 # What each grade means. A grade is decided by what the AI can QUOTE from the paper, never by the model's rating band.
@@ -178,8 +179,8 @@ CHECK_RULES = {
     "pass_reviewed": "The AI reviewed the pair and found nothing it could quote in this category: full point.",
     "pass_model": "The model rated the pair 0.95 or more, so it counts as consistent without an AI review: full point.",
     "loose_link": ("The two neighbouring sections (each at least 40 words) are only loosely linked as a whole (overall model rating below 0.5) and no transition "
-                   "joins them: a Minor issue, 0.5 of the point in Context, Operational and Logical (not in Numbers & data). "
-                   "A linking sentence to add is recommended."),
+                   "joins them. A writing tip, recorded in Logical Support only: full point, because nothing disagrees. "
+                   "A linking sentence to add is suggested."),
     "no_figure_conflict": ("Both sections hold figures, but not where the model reads. The headcount comparison, the AI review and the "
                            "whole-paper check found no conflicting figures: full point."),
     "ai_failed": ("The AI review did not finish, so the check rests on the model's rating alone: full point at 0.5 or more, otherwise "
@@ -233,9 +234,9 @@ def _check(pair, key, neighbors):
         return "ai_failed", "subject_not_checked", max(0.0, rating), None
     if neighbors and overall is not None and overall < CHECK_PASS_AT and key in LINK_AREAS and enough_text_for_link(pair):
         # A missing transition: the WHOLE neighbouring pair is loosely linked (overall rating below CHECK_PASS_AT), and the AI found
-        # nothing to quote. It costs half a point in Logical Support only (scoring-2026-11-29.7; before, it cost half a point in
-        # Context, Operational and Logical, so one missing link made those three areas identical).
-        return "evaluated", "loose_link", LOOSE_LINK_CREDIT, "Minor"
+        # nothing to quote. It is recorded in Logical Support only, as a writing tip that keeps its point (scoring-2026-11-29.8):
+        # the score measures whether the parts agree, and a missing transition is about style, not a disagreement.
+        return "evaluated", "loose_link", LOOSE_LINK_CREDIT, None
     if not pair.get("explanation"):
         return "evaluated", "pass_model", 1.0, None
     return "evaluated", "pass_reviewed", 1.0, None
@@ -250,7 +251,7 @@ def manuscript_score(pairs, transitions=None):
 
     Points are only lost to an inconsistency the AI could quote, graded by SEVERITY_RULEBOOK, and only in the category it was
     charged to: a Critical contradiction never spills over into the pair's other categories. A neighbouring pair loosely linked as
-    a whole (overall rating below CHECK_PASS_AT, no transition) is a Minor issue and earns LOOSE_LINK_CREDIT in LINK_AREAS, with a
+    a whole (overall rating below CHECK_PASS_AT, no transition) is a writing tip that keeps its point (LOOSE_LINK_CREDIT), with a
     linking sentence to add (owner decision, 2026-11-29). A pair the AI could not review falls back to the model's rating and is counted
     in `estimated`.
 
@@ -1148,8 +1149,8 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None):
             pending = [p for p in loose if len(p["explanation"].get("bridges") or []) < 2]
             if not pending:
                 break
-            # The first request always goes out, whatever the budget: a pair that lost half a point for a missing link must come with
-            # the sentences that fix it (2026-11-29: a scan over budget showed 3 missing links and an empty "To fix"). Repeats are extra.
+            # The first request always goes out, whatever the budget: a missing link shown in "To fix" must come with the sentences
+            # that fix it (2026-11-29: a scan over budget showed 3 missing links and an empty "To fix"). Repeats are extra.
             if round_number > 0 and gemini.budget_left() < 2:
                 break
             gemini.expect_calls(1)
@@ -1242,12 +1243,12 @@ def analysis_quality(to_explain, unreviewed, whole_paper_check_ran):
 
 
 def weak_link(pair):
-    """A neighboring pair that loses points for how loosely it is connected (the "loose link" of manuscript_score). Only
+    """A neighboring pair loosely connected as a whole (the "loose link" of manuscript_score, a writing tip). Only
     such a pair needs a sentence added between its sections; advice for any other pair would fix nothing."""
     if pair.get("adjacent", True) is False:
         return False
     overall = pair["scores"].get("overall_coherence")
-    # the same test that costs the half point: the whole pair loosely linked, and both parts long enough to judge
+    # the same test as the loose_link rule: the whole pair loosely linked, and both parts long enough to judge
     return overall is not None and overall < CHECK_PASS_AT and enough_text_for_link(pair)
 
 
@@ -1286,7 +1287,7 @@ WHY_IT_MATTERS = {
     "methodology": "Results and conclusions are only credible when they come from the methods the paper describes.",
     "claims": "A claim the evidence does not support weakens the argument and is likely to be questioned at the defense.",
     "numeric": "Figures that disagree make readers doubt every number in the paper.",
-    "add": "A clear link between neighbouring sections helps the reader follow the argument. The missing link costs half a point in each loosely linked category until it is added.",
+    "add": "A clear link between neighbouring sections helps the reader follow the argument. This is a writing tip: it does not lower the score, because nothing in the two parts disagrees.",
 }
 
 
@@ -1429,7 +1430,7 @@ def flatten_explanations(flow, sections=None):
                                     "category": category,
                                     "title": (f'Link "{names[0]}" to "{names[1]}"' if add
                                               else (what.get(item["section"]) or what.get(other) or CATEGORY_TITLES[category])),
-                                    "severity": "Minor" if add else (pair.get("severity") or explanation.get("severity")),
+                                    "severity": "Suggestion" if add else (pair.get("severity") or explanation.get("severity")),
                                     "sections": list(names),
                                     "problem": item.get("issue", ""),
                                     "why_it_matters": WHY_IT_MATTERS["add" if add else category],

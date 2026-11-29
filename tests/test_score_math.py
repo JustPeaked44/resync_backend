@@ -33,7 +33,7 @@ def test_every_check_earning_its_full_point_scores_100():
 
 
 def test_points_per_grade():
-    """1 for no issue, 0.5 Minor or a missing link, 0.25 Moderate, 0 Critical: one neighbouring check each."""
+    """1 for no issue or a missing link (a writing tip), 0.5 Minor, 0.25 Moderate, 0 Critical: one neighbouring check each."""
     for severity, credit in (("Minor", 0.5), ("Moderate", 0.25), ("Critical", 0.0)):
         flow = [pair(1, 0, 1, severity=severity, dimension="claim_support")]
         manuscript_score(flow)
@@ -41,9 +41,9 @@ def test_points_per_grade():
     loose = [pair(1, 0, 1, rating=0.4)]   # AI reviewed, no inconsistency, but the two parts are only loosely linked as a whole
     manuscript_score(loose)
     checks = loose[0]["score_trace"]["checks"]
-    assert checks["logical_support"]["rule"] == "loose_link" and checks["logical_support"]["credit"] == 0.5
-    # scoring-2026-11-29.7: a missing link is one problem, charged once, in Logical Support (how one part leads to the next)
-    assert all(checks[a]["credit"] == 1.0 for a in ("context_alignment", "operational_alignment", "evidence_consistency"))
+    assert checks["logical_support"]["rule"] == "loose_link" and checks["logical_support"]["severity"] is None
+    # scoring-2026-11-29.8: a missing link is a writing tip, recorded once in Logical Support, and costs no point anywhere
+    assert all(check["credit"] == 1.0 for check in checks.values())
 
 
 def test_a_missing_link_is_decided_by_the_whole_pair_not_one_area():
@@ -194,8 +194,8 @@ def test_failures_say_why_points_were_lost():
     _, breakdown = manuscript_score(flow)
     reasons = {(f["order"], f["reason"]) for f in breakdown["context_alignment"]["failures"]}
     assert reasons == {(1, "contradiction"), (3, "estimate")}
-    assert (2, "loose_link") in {(f["order"], f["reason"]) for f in breakdown["logical_support"]["failures"]}
-    assert scoring_summary(flow, breakdown)["scoring_version"] == "scoring-2026-11-29.7"
+    assert 2 not in {f["order"] for f in breakdown["logical_support"]["failures"]}   # a missing link is a tip: no point lost
+    assert scoring_summary(flow, breakdown)["scoring_version"] == "scoring-2026-11-29.8"
 
 
 # ---- the real paper: 11_BAD_Operational_Alignment.docx (verdicts only, no manuscript text) -----------------------------
@@ -209,20 +209,20 @@ def test_paper_11_from_its_pairs_to_its_final_score():
     # 13 pairs x 4 areas = 52 possible checks; Evidence does not apply to P5 and P7 (no figures), so 50 are counted
     assert len(checks) == 52
     assert sum(not c["counted"] for c in checks) == 2
-    assert sorted(c["credit"] for c in checks if c["counted"]).count(1.0) == 47
-    assert sorted(c["credit"] for c in checks if c["counted"]).count(0.5) == 2      # P1 and P13 (overall 0.496, 0.495): missing links, Logical only
+    assert sorted(c["credit"] for c in checks if c["counted"]).count(1.0) == 49     # P1 and P13 (overall 0.496, 0.495): missing links are tips
+    assert sorted(c["credit"] for c in checks if c["counted"]).count(0.5) == 0
     assert sorted(c["credit"] for c in checks if c["counted"]).count(0.0) == 1      # P2 Operational: the Critical design conflict
-    # areas: 13/13, 12/13, 11/11, 12/13 (points earned / checks counted; a missing link costs in Logical Support only)
-    expected = {"context_alignment": 100.0, "operational_alignment": 92.31, "evidence_consistency": 100.0, "logical_support": 92.31}
+    # areas: 13/13, 12/13, 11/11, 13/13 (points earned / checks counted; a missing link is a tip and costs no point)
+    expected = {"context_alignment": 100.0, "operational_alignment": 92.31, "evidence_consistency": 100.0, "logical_support": 100.0}
     assert {name: entry["score"] for name, entry in breakdown.items()} == expected
     # each area = points earned / checks counted, recomputed here from the stored counts
     for name, entry in breakdown.items():
         assert entry["score"] == round(entry["points"]["earned"] / entry["points"]["total"] * 100, 2)
         # the points every counted check adds up to exactly the area score
         assert math.isclose(sum(p["score_trace"]["checks"][name].get("category_points") or 0 for p in flow), entry["score"], abs_tol=0.01)
-    assert uncapped(breakdown) == 97.0                                    # (100 + 92.31 + 100 + 92.31) / 4 = 96.15 -> 97
+    assert uncapped(breakdown) == 99.0                                    # (100 + 92.31 + 100 + 100) / 4 = 98.08 -> 99
     assert score == 69.0
-    assert scoring_summary(flow, breakdown)["score_cap"]["note"] == "Overall Score: 69% (Capped from 97% due to Critical finding in P2)"
+    assert scoring_summary(flow, breakdown)["score_cap"]["note"] == "Overall Score: 69% (Capped from 99% due to Critical finding in P2)"
     # what each pair cost the overall score adds up to 100 minus the exact (unrounded) average
     lost = sum(p["score_trace"]["points_lost"] for p in flow)
     assert math.isclose(lost, 100 - sum(expected.values()) / 4, abs_tol=0.02)
@@ -232,7 +232,7 @@ def test_what_each_pair_of_paper_11_cost_matches_the_documented_numbers():
     flow = copy.deepcopy(json.loads(FIXTURE.read_text(encoding="utf-8"))["pairs"])
     manuscript_score(flow)
     cost = {p["order"]: round(p["score_trace"]["points_lost"], 2) for p in flow if p["score_trace"]["points_lost"]}
-    assert cost == {1: 0.96, 2: 1.92, 13: 0.96}                          # docs/SCORING.md section 10, step 7
+    assert cost == {2: 1.92}                          # docs/SCORING.md section 10, step 7
 
 
 # ---- the two formulas compared (owner decision 2026-11-29: Option A replaced the average of the two rates) ---------------
@@ -246,13 +246,13 @@ def test_paper_11_under_both_formulas_and_why_the_pooled_figure_is_not_the_score
     flow = copy.deepcopy(json.loads(FIXTURE.read_text(encoding="utf-8"))["pairs"])
     _, breakdown = manuscript_score(flow)
     previous = {name: round(previous_area(entry), 2) for name, entry in breakdown.items()}
-    assert previous == {"context_alignment": 100.0, "operational_alignment": 92.86, "evidence_consistency": 100.0, "logical_support": 91.67}
-    assert overall_from(list(previous.values())) == 97.0                  # the halves formula on the same checks: 96.13 -> 97
-    assert uncapped(breakdown) == 97.0                                    # Option A: 96.15 -> 97
-    # 48 / 50 pools all checks across areas, so the Evidence area (11 checks) weighs less than the others (13): not the score
+    assert previous == {"context_alignment": 100.0, "operational_alignment": 92.86, "evidence_consistency": 100.0, "logical_support": 100.0}
+    assert overall_from(list(previous.values())) == 99.0                  # the halves formula on the same checks: 98.21 -> 99
+    assert uncapped(breakdown) == 99.0                                    # Option A: 98.08 -> 99
+    # 49 / 50 pools all checks across areas, so the Evidence area (11 checks) weighs less than the others (13): not the score
     earned = sum(entry["points"]["earned"] for entry in breakdown.values())
     total = sum(entry["points"]["total"] for entry in breakdown.values())
-    assert (earned, total) == (48.0, 50) and earned / total * 100 == 96.0
+    assert (earned, total) == (49.0, 50) and earned / total * 100 == 98.0
 
 
 def test_the_two_formulas_differ_by_exactly_the_documented_amount():
