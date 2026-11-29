@@ -1,6 +1,6 @@
 # How Resync scores a manuscript
 
-Scoring version: `scoring-2026-11-29.6` (stored in every report as `scoring.scoring_version`, and shown in the score explanation and in the PDF).
+Scoring version: `scoring-2026-11-29.7` (stored in every report as `scoring.scoring_version`, and shown in the score explanation and in the PDF).
 
 A report keeps the rules it was scored with. A report made with older rules says so ("Newer rules exist: scan again to use them"), so its numbers are never mistaken for the current rules. Bump `SCORING_VERSION` in `services/v7_scan.py` and `CURRENT_SCORING_VERSION` in the frontend (`src/screens/results/traceability.ts`) together on every rule change.
 
@@ -13,6 +13,7 @@ A report keeps the rules it was scored with. A report made with older rules says
 | `scoring-2026-11-29.4` | **No missing link for a part under 40 words** (a heading, one line and a table). See section 15. |
 | `scoring-2026-11-29.5` | **A part under 40 words is never estimated from its rating.** See section 16. |
 | `scoring-2026-11-29.6` | **100 only when nothing lost a point**, and **reported statistics are compared**. See section 17. |
+| `scoring-2026-11-29.7` | **A missing link costs in Logical Support only**, not in Context and Operational too. See section 19. |
 The code is `manuscript_score`, `_check`, `enforce_severity`, `score_cap` and `scoring_summary` in `services/v7_scan.py`.
 How the pairs are chosen is in [PAIRING.md](PAIRING.md).
 
@@ -50,7 +51,7 @@ A check that is not counted neither lowers nor raises the score.
 | `contradiction` | Critical 0, Moderate 0.25, Minor 0.5 | The AI quoted an inconsistency **in this category**. |
 | `pass_reviewed` | 1 | The AI reviewed the pair and found nothing it could quote in this category. |
 | `pass_model` | 1 | The model rated the pair 0.95 or more, so it counts as consistent without an AI review. |
-| `loose_link` | 0.5 | Two neighbouring sections loosely linked **as a whole** (overall rating below 0.5), with no transition between them, and the AI found nothing to quote. A Minor issue in Context, Operational and Logical (not Numbers & data: a transition does not change whether figures agree). A linking sentence to add is recommended. |
+| `loose_link` | 0.5 | Two neighbouring sections loosely linked **as a whole** (overall rating below 0.5), with no transition between them, and the AI found nothing to quote. A Minor issue in Logical Support only (section 19): a missing transition is about how one part leads to the next, not about the context, the methods or the figures. A linking sentence to add is recommended. |
 | `no_figure_conflict` | 1 | Both sections hold figures, but not where the model reads. The headcount comparison, the AI review and the whole-paper check found no conflicting figures. |
 | `ai_failed` | 1 at a rating of 0.5 or more, otherwise the rating | The AI review did not finish. |
 | `subject_not_checked` | The rating | The AI cleared a neighbouring pair rated below 0.30 overall, but the check that both sections are about the same study did not answer. Without this rule, unrelated text that has nothing to contradict would score 100. |
@@ -60,7 +61,7 @@ A check that is not counted neither lowers nor raises the score.
 **What costs points.**
 
 - **A verified inconsistency**, graded by the severity rulebook.
-- **A missing transition:** two neighbouring sections loosely linked as a whole (overall rating below 0.5) are a Minor issue, and earn 0.5 in Context, Operational and Logical (owner decisions of 2026-11-29). The recommended linking sentence fixes it. The same test decides both the half point and the linking-sentence recommendation, so the score and "To fix" always agree.
+- **A missing transition:** two neighbouring sections loosely linked as a whole (overall rating below 0.5) are a Minor issue, and earn 0.5 in Logical Support (owner decisions of 2026-11-29; before `scoring-2026-11-29.7` also in Context and Operational). The recommended linking sentence fixes it. The same test decides both the half point and the linking-sentence recommendation, so the score and "To fix" always agree.
 - **The two fallbacks above**, where the AI could not give a verdict.
 
 A low model rating alone never costs points.
@@ -190,14 +191,14 @@ with the pairs' verdicts (no manuscript text) in `tests/fixtures/paper11_pairs.j
 
 | Pair | Kind | Context | Operational | Evidence | Logical |
 |---|---|---|---|---|---|
-| P1 abstract → introduction (overall 0.496) | neighbouring | 0.5 missing link | 0.5 missing link | 1 | 0.5 missing link |
+| P1 abstract → introduction (overall 0.496) | neighbouring | 1 | 1 | 1 | 0.5 missing link |
 | P2 abstract ↔ methodology | far-apart | 1 | **0 Critical** | 1 | 1 |
 | P5 introduction → literature | neighbouring | 1 | 1 | not applicable | 1 |
 | P7 literature → methodology | neighbouring | 1 | 1 | not applicable | 1 |
-| P13 discussion → conclusion (overall 0.495) | neighbouring | 0.5 missing link | 0.5 missing link | 1 | 0.5 missing link |
+| P13 discussion → conclusion (overall 0.495) | neighbouring | 1 | 1 | 1 | 0.5 missing link |
 | P3, P4, P6, P8, P9, P10, P11, P12 | 3 neighbouring, 5 far-apart | 1 | 1 | 1 | 1 |
 
-In total: **43 checks earned 1, 6 earned 0.5, 1 earned 0, and 2 were not applicable.**
+In total: **47 checks earned 1, 2 earned 0.5, 1 earned 0, and 2 were not applicable.**
 
 **3. The finding behind the 0.** Pair P2 quotes both sections:
 
@@ -210,27 +211,27 @@ Both sides are quoted, and they cannot both be true, so the grade is **Critical*
 
 | Area | Neighbouring | Far-apart groups | Score |
 |---|---|---|---|
-| Context Alignment | 5 / 6 | 7 / 7 | (5 + 7) ÷ (6 + 7) = 12 ÷ 13 = **92.31** |
-| Operational Alignment | 5 / 6 | 6 / 7 | (5 + 6) ÷ (6 + 7) = 11 ÷ 13 = **84.62** |
+| Context Alignment | 6 / 6 | 7 / 7 | (6 + 7) ÷ (6 + 7) = 13 ÷ 13 = **100** |
+| Operational Alignment | 6 / 6 | 6 / 7 | (6 + 6) ÷ (6 + 7) = 12 ÷ 13 = **92.31** |
 | Evidence Consistency | 4 / 4 | 7 / 7 | (4 + 7) ÷ (4 + 7) = 11 ÷ 11 = **100** |
 | Logical Support | 5 / 6 | 7 / 7 | (5 + 7) ÷ (6 + 7) = 12 ÷ 13 = **92.31** |
 
-**5. Overall before the cap.** (92.31 + 84.62 + 100 + 92.31) ÷ 4 = 92.31, rounded up to **93**.
+**5. Overall before the cap.** (100 + 92.31 + 100 + 92.31) ÷ 4 = 96.15, rounded up to **97**.
 
-This is not the same as pooling all 50 checks: 46 ÷ 50 = 92.0. Pooling would weigh the Evidence area (11 checks) less than the
+This is not the same as pooling all 50 checks: 48 ÷ 50 = 96.0. Pooling would weigh the Evidence area (11 checks) less than the
 others (13 checks), so the score keeps the average of the four areas (section 13).
 
 **6. The cap.** P2 is a verified Critical finding, so the ceiling is 69:
 
-> **Overall Score: 69% (Capped from 93% due to Critical finding in P2)**, band "Needs Revision".
+> **Overall Score: 69% (Capped from 97% due to Critical finding in P2)**, band "Needs Revision".
 
 **7. What each pair cost.** One check is worth 100 ÷ 13 = 7.69 points in Context, Operational and Logical, and 100 ÷ 11 = 9.09 in Evidence.
 
 - **P2** costs 1.92 points: its Operational check earned 0, losing 7.69 in that area, ÷ 4 areas.
-- **P1** costs 2.88: half a point lost in Context, Operational and Logical: 3 × 3.85 = 11.54, ÷ 4 areas.
-- **P13** costs 2.88: half a point lost in Context, Operational and Logical (its Evidence check passed): 3 × 3.85 = 11.54, ÷ 4 areas.
+- **P1** costs 0.96: half a point lost in Logical Support: 3.85, ÷ 4 areas.
+- **P13** costs 0.96: half a point lost in Logical Support: 3.85, ÷ 4 areas.
 
-Together: 1.92 + 2.88 + 2.88 = 7.69 = 100 − 92.31. A pair's cost is shown on its recommendation and in its details.
+Together: 1.92 + 0.96 + 0.96 = 3.85 = 100 − 96.15. A pair's cost is shown on its recommendation and in its details.
 
 **8. The recommendation.**
 
@@ -246,7 +247,7 @@ wrong on two counts:
 - **The total.** Evidence does not apply to two pairs, so 50 checks count, not 52.
 - **Old rules.** Those numbers came from the 2026-11-28 rules, under which a missing transition cost nothing.
 
-The paper was uncapped 91 with `scoring-2026-11-29`, 92 with `scoring-2026-11-29.2` (Option A), and is 93 with `scoring-2026-11-29.3` (missing links no longer cost in Numbers & data). It is capped to 69 every time.
+The paper was uncapped 91 with `scoring-2026-11-29`, 92 with `scoring-2026-11-29.2` (Option A), 93 with `scoring-2026-11-29.3` (missing links no longer cost in Numbers & data), and is 97 with `scoring-2026-11-29.7` (missing links cost in Logical Support only). It is capped to 69 every time.
 
 ## 11. Before and after on the test papers
 
@@ -391,7 +392,7 @@ The comparison script is `resync_why_tmp/formula_compare.py` (not part of the ap
 
 Before this version, a neighbouring pair was flagged as a missing link when **any one area** was rated below 0.5, even when the AI found nothing wrong and the pair read fine overall. On a real thesis scan, Discussion part 2 → Conclusions (overall 0.58) was flagged because its Operational rating alone was 0.45. Its recommended "linking sentence" was generic.
 
-**The rule now:** a missing link needs the **pair's overall rating below 0.5**. It costs 0.5 in Context, Operational and Logical, because it is about how ideas flow. It does not cost in Numbers & data: whether the figures agree does not depend on a transition. The same test decides the linking-sentence recommendation, so every flagged pair both loses its half point and gets its sentence.
+**The rule now:** a missing link needs the **pair's overall rating below 0.5**. It costs 0.5 in Context, Operational and Logical, because it is about how ideas flow. It does not cost in Numbers & data: whether the figures agree does not depend on a transition. The same test decides the linking-sentence recommendation, so every flagged pair both loses its half point and gets its sentence. (Since `scoring-2026-11-29.7` the half point is lost in Logical Support only: section 19.)
 
 **Effect on the real thesis scan** (same verdicts, rescored):
 
@@ -461,3 +462,15 @@ conclusion are never taken as the objective (they report on it), and the abstrac
 
 On the 18 saved test papers, the objective was found in all 18 (8 by a heading or the introduction's "It had three objectives", 4 only
 in the abstract, the rest in the introduction).
+
+## 19. A missing link costs in Logical Support only (`scoring-2026-11-29.7`)
+
+**Three areas showed the same score for one problem.** A nursing thesis scored Context 96.67, Operational 96.67 and Logical 96.67. All
+three had 30 checks, and the only points lost were the same two missing links (Rationale of the Study → Theoretical Background, Research
+Design → Dry Run Procedure), each charged half a point in all three areas. The four areas measure different things, so one problem
+showing up as three identical losses was misleading, and it took three times the points off the overall score.
+
+**The rule now:** a missing link is one problem, about how one part leads to the next, so it costs half a point in **Logical Support
+only** (`LINK_AREAS` in `services/v7_scan.py`). Context and Operational only lose points to what the AI quotes in them. On that thesis:
+Context 100, Operational 100, Evidence 100, Logical 29 ÷ 30 = 96.67, overall 99.17, shown as 99 (section 17). How a missing link is
+decided (overall rating below 0.5, both parts at least 40 words) and its linking-sentence recommendation are unchanged.

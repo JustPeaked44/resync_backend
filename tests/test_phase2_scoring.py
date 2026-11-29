@@ -168,9 +168,9 @@ def test_a_batch_answer_labelled_pair_n_still_matches_its_pair():
 def test_the_subject_check_safety_net_uses_the_same_overall_rating_as_the_subject_check():
     # overall 0.31 is not asked about by the subject check, so a category rated 0.28 is a loose link that costs nothing
     loose = pair(1, 0, 1)
-    loose["scores"].update(overall_coherence=0.31, methodology_fit=0.28)
+    loose["scores"].update(overall_coherence=0.31, claim_support=0.28)
     manuscript_score([loose])
-    assert loose["score_trace"]["checks"]["operational_alignment"]["rule"] == "loose_link"
+    assert loose["score_trace"]["checks"]["logical_support"]["rule"] == "loose_link"
 
 
 def test_one_verified_critical_finding_caps_the_overall_score_at_69():

@@ -27,8 +27,9 @@ OVERALL_POWER = float(os.getenv("OVERALL_POWER", "1"))  # 1 = plain average of t
 # a contradiction keeps this share of the point by severity; a loose link keeps its own rating for that category (under 0.5).
 CONTRADICTION_CREDIT = {"Critical": 0.0, "Moderate": 0.25, "Minor": 0.5}
 LOOSE_LINK_CREDIT = 0.5   # a loosely linked neighbouring pair (no transition) earns this much, like a Minor finding
-# The areas a missing transition costs in: the flow of ideas. Numbers & data is about figures agreeing, which a transition does not change.
-LINK_AREAS = ("objectives_alignment", "methodology_fit", "claim_support")
+# The area a missing transition costs in: Logical Support, how one part leads to the next. A missing link is one problem, so it is
+# charged once; it says nothing about the context, the methods or the figures (owner decision 2026-11-29, scoring-2026-11-29.7).
+LINK_AREAS = ("claim_support",)
 # A part with fewer words than this (a heading and one line before a table) cannot be judged for a missing link: there is not
 # enough text to tell whether a transition is missing, so it is never flagged or charged for one.
 MIN_LINK_WORDS = 40
@@ -150,13 +151,14 @@ def overall_from(values, power=None):
 
 
 PERFECT_SHOWN_BELOW = 99.0   # the highest overall score a paper with any lost point can get (scoring-2026-11-29.6)
-SCORING_VERSION = "scoring-2026-11-29.6"   # 100 only when nothing lost a point; reported statistics compared. Bump on every rule change.
+SCORING_VERSION = "scoring-2026-11-29.7"   # a missing link costs in Logical Support only. Bump on every rule change.
 # History: scoring-2026-11-28 (statuses, rulebook, caps), scoring-2026-11-29 (review below 0.95, missing transition 0.5,
 # area = average of the neighbour rate and the far-apart rate), scoring-2026-11-29.2 (area = points / checks),
 # scoring-2026-11-29.3 (missing link = whole pair rated below 0.5, costs 0.5 in Context, Operational and Logical only),
 # scoring-2026-11-29.4 (no missing link when either part has fewer than 40 words),
 # scoring-2026-11-29.5 (a pair with a part under 40 words the AI cleared keeps its point: the low-rating safety net does not apply),
-# scoring-2026-11-29.6 (overall 100 only when every area is 100, else at most 99; a test statistic reported two ways is a Minor issue).
+# scoring-2026-11-29.6 (overall 100 only when every area is 100, else at most 99; a test statistic reported two ways is a Minor issue),
+# scoring-2026-11-29.7 (a missing link costs half a point in Logical Support only, not in Context and Operational too).
 GRADED = ("Critical", "Moderate", "Minor")
 
 # What each grade means. A grade is decided by what the AI can QUOTE from the paper, never by the model's rating band.
@@ -231,8 +233,8 @@ def _check(pair, key, neighbors):
         return "ai_failed", "subject_not_checked", max(0.0, rating), None
     if neighbors and overall is not None and overall < CHECK_PASS_AT and key in LINK_AREAS and enough_text_for_link(pair):
         # A missing transition: the WHOLE neighbouring pair is loosely linked (overall rating below CHECK_PASS_AT), and the AI found
-        # nothing to quote. It costs half a point in the areas about the flow of ideas, not in Numbers & data (owner decision
-        # 2026-11-29, scoring-2026-11-29.3; before, one area rated below 0.5 was enough, which flagged pairs that read fine).
+        # nothing to quote. It costs half a point in Logical Support only (scoring-2026-11-29.7; before, it cost half a point in
+        # Context, Operational and Logical, so one missing link made those three areas identical).
         return "evaluated", "loose_link", LOOSE_LINK_CREDIT, "Minor"
     if not pair.get("explanation"):
         return "evaluated", "pass_model", 1.0, None
