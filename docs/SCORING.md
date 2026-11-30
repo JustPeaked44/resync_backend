@@ -682,3 +682,35 @@ descriptive-correlational design has been used ..."), never in the Introduction,
 
 Rescanned, the teachers paper scores **84**: Logical Support 85 for the abstract's "a graduate's score on the teacher licensure exam has
 an impact on their success" in a correlational study (Moderate, capped at 84).
+
+## 26. Main parts only, every neighbour, a stricter Minor review, and findings in paper order (`scoring-2026-11-30.5`, prompt 12)
+
+**Only the main parts are compared** (`MAIN_PART_ROLES`, `MIN_PART_WORDS`, `MIN_OTHER_PART_WORDS` in `services/v7_scan.py`). A part
+needs 15 words when it is a main part (Abstract, Introduction, Objectives, Literature, Methodology, Results, Discussion, Conclusion,
+Recommendations, Limitations) and 40 words otherwise. What this leaves out on the local test files: table labels ("Variables r-value
+p-value interpretation", 11 words; "Workload interpretation", 11 words) and short statements (funding, consent, data availability).
+Their findings were noise: they say nothing another part must agree with.
+
+**Every neighbour pair is rated** (`pairing.rule_pairs_to_rate`). Each part is compared with the part right after it, from the first
+to the last; a neighbour pair the model worker did not return is rated by the API, so none is skipped.
+
+**What the student sees** ("What we checked"), in the order of the paper:
+
+1. **Part by part, in order**: each part with the next one.
+2. **Checked against your objective**: the objectives with the Methodology, Results, Discussion and Conclusion, in that order.
+3. **Other parts that must match**: for example the Methods and the Results, or the Abstract and the paper.
+
+**"To fix" runs in the order of the paper**: each card is placed by where its quoted sentence is (the section, then how far into it),
+and numbered ("2 of 5"), so "Show me where" moves forward through the paper. The severity is still on every card.
+
+**A stricter Minor review** (`services/v7_explain.py`, prompt version 12). The AI rules said "assign None whenever the text flows
+logically", "only flag an issue if there is a direct, undeniable contradiction" and "if it makes sense, pass it", which cancelled the
+rule that a thesis always holds small differences: on the test papers every pair came back "None". Now a Critical or Moderate issue
+still needs a direct, quoted contradiction, but a Minor issue needs only a real, quotable difference: the same thing named differently,
+a figure that differs, a result described more strongly in one part than the other shows, or a claim beyond what the other part supports
+(a conclusion about all students from one school's sample). Quotes must still be word for word, and the second review still drops a
+Minor it does not confirm.
+
+**A result that is not significant, read as a relationship** (`apply_nonsignificant_claim_conflicts`, Minor, Numbers & data, at most
+2): "a weak negative correlation (r = -0.221, p = 0.448), suggesting that study strategies had a small inverse link". On about 160
+local files it finds exactly the 2 such sentences of one student paper, and none in the published papers.

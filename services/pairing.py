@@ -261,11 +261,13 @@ def default_pair(index_a: int, index_b: int, sections: List[Dict[str, Any]], rol
 
 
 def rule_pairs_to_rate(sections: List[Dict[str, Any]], roles: Dict[str, str], have: Set[Tuple[int, int]]) -> List[Tuple[int, int]]:
-    """Far-apart pairs required by API_CROSS_ROLE_PAIRS that the worker did not return (it does not know those rules yet)."""
+    """Pairs the rules require that the worker did not return: every neighbour pair (each part with the next, first to last, so none
+    is skipped), and the far-apart pairs of API_CROSS_ROLE_PAIRS (the worker does not know those rules yet)."""
+    neighbours = [(i, i + 1) for i in range(len(sections) - 1) if (i, i + 1) not in have]
     if not has_roles(sections, roles):
-        return []
-    return [(i, j) for i in range(len(sections)) for j in range(i + 2, len(sections))
-            if (i, j) not in have and frozenset((_role(sections, roles, i), _role(sections, roles, j))) in API_CROSS_ROLE_PAIRS]
+        return neighbours
+    return neighbours + [(i, j) for i in range(len(sections)) for j in range(i + 2, len(sections))
+                         if (i, j) not in have and frozenset((_role(sections, roles, i), _role(sections, roles, j))) in API_CROSS_ROLE_PAIRS]
 
 
 def group_key(pair: Dict[str, Any]) -> Tuple:

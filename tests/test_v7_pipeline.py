@@ -21,9 +21,11 @@ def fake_manuscripts_count_as_papers(monkeypatch):
 def build_scan(monkeypatch, reuse_saved_sections=False, captured=None):
     captured = captured if captured is not None else {}
     captured.update({"ingested": 0, "parsed": 0, "cache_find": [], "cache_save": []})
-    sections = {"Related Studies": "A source sentence with several words.",
-                "Related Studies (2)": "A second source sentence with several words.",
-                "Results": "The resulting text also contains several words."}
+    # each part is long enough to be compared (scoring-2026-11-30.5: a part with no known role needs 40 words, a main part 15)
+    fill = " This part goes on to describe the study in ordinary sentences, so that it is long enough to be a real part of the paper and not a table label or a short statement that the scan leaves out before it compares the parts."
+    sections = {"Related Studies": "A source sentence with several words." + fill,
+                "Related Studies (2)": "A second source sentence with several words." + fill,
+                "Results": "The resulting text also contains several words." + fill}
 
     class DB:
         def table(self, *_):
@@ -199,7 +201,7 @@ def test_scan_contract_and_persistence_with_fakes(assembled_scan):
     assert payload["manuscript_flow"][0]["pair_score"] == pytest.approx(2 / 3)
     assert payload["manuscript_flow"][0]["numeric_applicable"] is False
     assert payload["manuscript_flow"][0]["explanation"]["coherence_scores"]["overall"] == 0.6
-    assert payload["inconsistencies_found"] == 1
+    assert payload["inconsistencies_found"] == 2   # the AI finding, and "No Methodology section was found": this sample reports results with no method
     assert payload["inconsistencies"][0]["evidence_verified"] is True
     assert payload["inconsistencies"][0]["coherence_score"] == 66.67
     assert payload["recommendations"][0]["original_sentence"] == "The resulting text also contains several words."

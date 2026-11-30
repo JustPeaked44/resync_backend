@@ -1,0 +1,40 @@
+"""scoring-2026-11-30.5: only the main parts are compared, every neighbour pair is rated, the AI reports real Minor differences, and a
+result above p = 0.05 read as a relationship is a Minor problem."""
+from services import pairing, v7_explain, v7_scan
+
+
+def test_a_result_above_005_read_as_a_link_is_found_and_a_correct_one_is_not():
+    text = ("Lastly, LASSI showed a weak negative correlation (r = -0.221, p = 0.448), suggesting that study strategies had a small "
+            "inverse link with academic performance.\n"
+            "ADS displayed a weak correlation (r = 0.216, p = 0.459), which was not statistically significant.\n"
+            "Motivation was significantly related to grades (r = 0.51, p = 0.001), indicating that motivated students performed better.\n"
+            "AMS showed a very weak correlation (r = 0.06, p = 0.838), suggesting negligible influence of motivation on retention.")
+    assert v7_scan.nonsignificant_claims(text) == [
+        "Lastly, LASSI showed a weak negative correlation (r = -0.221, p = 0.448), suggesting that study strategies had a small "
+        "inverse link with academic performance."]
+
+
+def test_table_labels_and_short_statements_are_not_compared():
+    long_text = "The respondents answered a questionnaire about their study habits and their grades. " * 4
+    parsed = {"methodology": long_text, "variables r-value p-value interpretation": "Variables r-value p-value interpretation Workload 0.21",
+              "funding information": "The authors received no specific funding for this work.", "conclusion": long_text}
+    roles = {"methodology": "methodology", "variables r-value p-value interpretation": "discussion", "funding information": "body",
+             "conclusion": "conclusion"}
+    kept, excluded = v7_scan.comparable_sections_report(parsed, list(parsed), roles)
+    assert [section["name"] for section in kept] == ["methodology", "conclusion"]
+    assert {item["name"] for item in excluded} == {"variables r-value p-value interpretation", "funding information"}
+
+
+def test_every_neighbour_pair_is_rated_even_when_the_worker_left_one_out():
+    sections = [{"name": name, "text": "text"} for name in ("Introduction", "Methodology", "Results", "Conclusion")]
+    roles = {"Introduction": "introduction", "Methodology": "methodology", "Results": "results", "Conclusion": "conclusion"}
+    have = {(0, 1), (2, 3), (1, 2 + 1)}
+    required = pairing.rule_pairs_to_rate(sections, roles, have)
+    assert (1, 2) in required                       # the missing neighbour
+    assert (2, 3) not in required and (0, 1) not in required
+
+
+def test_the_ai_is_told_that_a_real_quotable_difference_is_a_minor_issue():
+    prompt = v7_explain.BATCH_PROMPT.replace("{rules}", v7_explain.STRICT_RULES)
+    assert "A \"Minor\" issue needs only a real, quotable difference" in prompt
+    assert "If it makes sense, pass it." not in prompt

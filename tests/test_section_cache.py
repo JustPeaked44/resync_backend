@@ -147,8 +147,9 @@ def test_analyze_v7_needs_sections_or_a_manuscript_id():
 
 def test_analyze_v7_uses_the_saved_sections_instead_of_parsing(monkeypatch, database):
     seen = {}
-    parse = dict(PARSE, parsed_sections={"introduction": "A saved introduction with enough words.",
-                                         "methodology": "A saved methodology with enough words.",
+    fill = " This part goes on to describe the study in ordinary sentences, so that it is long enough to be a real part of the paper and not a table label or a short statement that the scan leaves out before it compares the parts."
+    parse = dict(PARSE, parsed_sections={"introduction": "A saved introduction with enough words." + fill,
+                                         "methodology": "A saved methodology with enough words." + fill,
                                          "references": "Smith (2020) is a reference entry that is not prose."},
                  section_order=["introduction", "methodology", "references"],
                  section_roles={"introduction": "introduction", "methodology": "methodology", "references": "references"})

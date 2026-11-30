@@ -50,8 +50,10 @@ def test_the_report_text_keeps_table_rows_and_page_numbers_that_the_scan_does_no
     """96b74f3 made the scan read cleaned text, which had also replaced the text shown in the report, so the text no longer matched
     its blocks. The scan keeps the cleaned text; the report shows the section as written."""
     from services.v7_scan import comparable_sections
-    raw = "The study surveyed forty students.\nName | Score\nAnna | 90\n12\nResults were positive."
-    parsed = {"parsed_sections": {"Methods": raw}, "section_order": ["Methods"], "section_roles": {}, "display_names": {}, "section_blocks": {}}
-    sections = comparable_sections(parsed["parsed_sections"], parsed["section_order"], {})
+    raw = ("The study surveyed forty students from two schools in the city during the first semester of the year.\nName | Score\n"
+           "Anna | 90\n12\nResults were positive.")
+    parsed = {"parsed_sections": {"Methods": raw}, "section_order": ["Methods"], "section_roles": {"Methods": "methodology"},
+              "display_names": {}, "section_blocks": {}}
+    sections = comparable_sections(parsed["parsed_sections"], parsed["section_order"], {"Methods": "methodology"})
     assert "Anna | 90" not in sections[0]["text"] and "\n12\n" not in sections[0]["text"]   # what the scan reads
     assert manuscript_preview_sections(sections, parsed)[0]["text"] == raw                     # what the report shows

@@ -61,6 +61,13 @@ SUBJECT_CHECK_BELOW = 0.30   # a pair rated below this that the review cleared g
 WHOLE_PAPER_NOTE = ("Part of the check across the whole paper could not finish because the AI was busy, so contradictions between "
                     "sections that are far apart may be missing from this report. Scan again to retry.")
 MIN_SECTION_WORDS = 5  # a heading with no text under it cannot be rated, so neighbors are paired across it
+# Only the parts a research paper is made of are compared (scoring-2026-11-30.5): a scrap left by a table ("Variables r-value p-value
+# interpretation", 11 words) or a funding, consent or data statement says nothing another part must agree with, and its findings were
+# noise. A main part needs MIN_PART_WORDS; any other part needs MIN_OTHER_PART_WORDS.
+MAIN_PART_ROLES = {"abstract", "introduction", "objectives", "literature", "methodology", "results", "discussion", "conclusion",
+                   "recommendations", "limitations"}
+MIN_PART_WORDS = 15
+MIN_OTHER_PART_WORDS = 40
 
 
 def has_figures(text):
@@ -160,7 +167,7 @@ def overall_from(values, power=None):
 
 
 PERFECT_SHOWN_BELOW = 99.0   # the highest overall score a paper with any lost point can get (scoring-2026-11-29.6)
-SCORING_VERSION = "scoring-2026-11-30.4"   # results with no Methodology or no Conclusion are Moderate. Bump on every rule change.
+SCORING_VERSION = "scoring-2026-11-30.5"   # main parts only; every neighbour; stricter Minor review; p > 0.05 read as a link. Bump on every rule change.
 # History: scoring-2026-11-28 (statuses, rulebook, caps), scoring-2026-11-29 (review below 0.95, missing transition 0.5,
 # area = average of the neighbour rate and the far-apart rate), scoring-2026-11-29.2 (area = points / checks),
 # scoring-2026-11-29.3 (missing link = whole pair rated below 0.5, costs 0.5 in Context, Operational and Logical only),
@@ -177,7 +184,9 @@ SCORING_VERSION = "scoring-2026-11-30.4"   # results with no Methodology or no C
 # scoring-2026-11-30.3 (a missing link costs Logical Support 3 points, at most 3 charged; never after a standalone abstract; a
 # structured abstract's Background / Methods / Results / Conclusion stay in the abstract),
 # scoring-2026-11-30.4 (results reported with no Methodology, or with no Discussion or Conclusion, are Moderate; a heading joined to the
-# other column's text by a tab is found).
+# other column's text by a tab is found),
+# scoring-2026-11-30.5 (only main parts are compared: a part needs 15 words, any other part 40; every neighbour pair is rated; the AI
+# reports a real, quotable Minor difference even when the text flows (prompt 12); a result above p = 0.05 read as a link is Minor).
 GRADED = ("Critical", "Moderate", "Minor")
 
 # What each grade means. A grade is decided by what the AI can QUOTE from the paper, never by the model's rating band.
@@ -627,8 +636,13 @@ def comparable_sections_report(parsed_sections, section_order, section_roles):
             kept.append(section)
     compared = []
     for section in clean_analysis_text(kept):
-        if len(section["text"].split()) < MIN_SECTION_WORDS:
-            excluded.append({"name": section["name"], "reason": f"Fewer than {MIN_SECTION_WORDS} words of body text after page numbers, table rows and repeated headers were removed."})
+        words = len(section["text"].split())
+        main = section_roles.get(section["name"]) in MAIN_PART_ROLES
+        if words < MIN_PART_WORDS or (not main and words < MIN_OTHER_PART_WORDS):
+            limit = MIN_PART_WORDS if main else MIN_OTHER_PART_WORDS
+            excluded.append({"name": section["name"], "reason": f"Fewer than {limit} words of body text after page numbers, table rows and "
+                                                                "repeated headers were removed: a table label or a short statement, not a part "
+                                                                "of the argument to compare."})
         elif not is_prose(section["text"]):
             excluded.append({"name": section["name"], "reason": "Mostly table rows or diagram labels, which are not sentences that can be compared."})
         else:
@@ -1282,6 +1296,60 @@ def significance_mismatches(text):
     return found
 
 
+# A result that is not significant read as a relationship anyway (scoring-2026-11-30.5): "a weak negative correlation (r = -0.221,
+# p = 0.448), suggesting that study strategies had a small inverse link with academic performance". With p above 0.05 the data show no
+# relationship, so the sentence must say the result was not significant instead of explaining it.
+_READ_AS_LINK_RE = re.compile(r"\b(?:indicat\w*|suggest\w*|show\w*|reveal\w*|impl\w*|demonstrat\w*)\s+(?:that\s+)?[^.;]{0,80}?\b"
+                              r"(?:linked|associated|related|influence[sd]?|affect\w*|tended|predict\w*|contribut\w*|improv\w*|link)\b",
+                              re.IGNORECASE)
+_NO_LINK_RE = re.compile(r"\b(?:not|no|insignificant|non-?significant|negligible|failed|cannot|lack\w*|neither|nor)\b", re.IGNORECASE)
+MAX_NONSIGNIFICANT_CLAIMS = 2
+
+
+def nonsignificant_claims(text):
+    """Sentences that report only p-values above 0.05, do not call the result significant or say it is not, and still read it as a
+    relationship ("suggesting ... linked to")."""
+    found = []
+    for line in (text or "").splitlines():
+        for sentence in _SENTENCE_RE.split(line):
+            sentence = sentence.strip()
+            values = [float(m.group(2)) for m in _P_VALUE_RE.finditer(sentence) if m.group(1) == "="]
+            if (values and all(value > SIGNIFICANCE_LEVEL for value in values) and _READ_AS_LINK_RE.search(sentence)
+                    and not _NO_LINK_RE.search(sentence) and not _SIGNIFICANT_RE.search(sentence)):
+                found.append(sentence)
+    return found
+
+
+def apply_nonsignificant_claim_conflicts(flow, sections):
+    """Adds a quoted Minor finding in Numbers & data for a result above p = 0.05 that is still read as a relationship (at most
+    MAX_NONSIGNIFICANT_CLAIMS: one habit repeated is one thing to fix)."""
+    count = 0
+    for index, section in enumerate(sections):
+        for sentence in nonsignificant_claims(section["text"]):
+            if count >= MAX_NONSIGNIFICANT_CLAIMS:
+                return
+            pair = _pair_with(flow, index)
+            if pair is None or sentence not in section["text"]:
+                continue
+            explanation = pair["explanation"] or _empty_explanation()
+            if any(item.get("quote") == sentence for item in explanation["highlighted_inconsistencies"]):
+                continue
+            p_text = _P_VALUE_RE.search(sentence).group(0)
+            explanation["highlighted_inconsistencies"].append({
+                "section": section["name"], "quote": sentence, "what": "A result that is not significant is read as a relationship",
+                "why": f"The result has {p_text}, above 0.05, so the data show no relationship, but the sentence explains it as one.",
+                "source": "p-value check"})
+            explanation["recommendations"].append({
+                "section": section["name"], "original_sentence": sentence, "kind": "note",
+                "recommended_revision": f"Say that this result was not statistically significant ({p_text}) and do not explain it as a link.",
+                "issue": f"With {p_text} the relationship is not significant, so it cannot be described as a link or an influence.",
+                "action": "Report it as not significant instead of explaining it.", "category": "numeric",
+                "source": "p-value check: a result above p = 0.05 is not read as a relationship (fixed rule)"})
+            charge_dimension(explanation, "numeric_consistency", "Minor")
+            pair["explanation"] = explanation
+            count += 1
+
+
 def apply_significance_conflicts(flow, sections):
     """Adds a quoted Moderate finding in Numbers & data for each result called significant with a p-value above 0.05."""
     for index, section in enumerate(sections):
@@ -1654,6 +1722,7 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None):
         apply_causal_claim_conflicts(flow, sections, roles)   # "its effects on" in a correlational study
         apply_words_digits_conflicts(flow, sections)      # "one thousand ninety-three (1,081)": inside one section
         apply_significance_conflicts(flow, sections)      # "significantly correlated ... (p = 0.088)": inside one section
+        apply_nonsignificant_claim_conflicts(flow, sections)   # "(p = 0.448), suggesting ... a small inverse link"
         from services.v7_explain import PAPER_OBJECTIVE
         apply_objective_conflicts(flow, sections, roles, PAPER_OBJECTIVE.get())   # an objective the paper never answers
         apply_missing_part_conflicts(flow, sections, roles)   # results reported with no Methodology, or never concluded
