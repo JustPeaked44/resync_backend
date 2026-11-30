@@ -55,7 +55,7 @@ A check that is not counted neither lowers nor raises the score.
 | `contradiction` | Critical 0, Moderate 0.25, Minor 0.5 | The AI quoted an inconsistency **in this category**. |
 | `pass_reviewed` | 1 | The AI reviewed the pair and found nothing it could quote in this category. |
 | `pass_model` | 1 | The model rated the pair 0.95 or more, so it counts as consistent without an AI review. |
-| `loose_link` | 1 | Two neighbouring sections loosely linked **as a whole** (overall rating below 0.5), with no transition between them, and the AI found nothing to quote. A **writing tip**, recorded in Logical Support only, that keeps its point (section 20): nothing in the two parts disagrees. A linking sentence to add is suggested. |
+| `loose_link` | −3 points of Logical Support (section 24) | Two neighbouring sections loosely linked **as a whole** (overall rating below 0.5), with no transition between them, and the AI found nothing to quote. Recorded in Logical Support only; at most 3 are charged; never after a standalone Abstract. A linking sentence to add is suggested. (Sections 19-20: earlier it cost half a point, then nothing.) |
 | `no_figure_conflict` | 1 | Both sections hold figures, but not where the model reads. The headcount comparison, the AI review and the whole-paper check found no conflicting figures. |
 | `ai_failed` | 1 at a rating of 0.5 or more, otherwise the rating | The AI review did not finish. |
 | `subject_not_checked` | The rating | The AI cleared a neighbouring pair rated below 0.30 overall, but the check that both sections are about the same study did not answer. Without this rule, unrelated text that has nothing to contradict would score 100. |
@@ -615,3 +615,34 @@ gamification with results about wine tasting; an app study whose results never m
 **Where each finding came from.** Every recommendation carries `found_by`, shown on its card: the fixed rule that found it (objective
 trace, headcount, statistics, number in words and digits, p-value, design check), marked "a fixed rule, the same on every scan", or
 "AI review of the two parts, quoting the paper". The score explanation already lists what each problem cost (section 22).
+
+## 24. A missing link costs 3 points again, and a structured abstract stays one abstract (`scoring-2026-11-30.3`)
+
+**Why the change.** With fixed costs (section 22), only quoted contradictions lost points, so on most papers only one area moved and every
+other recommendation was a missing link that cost nothing. A missing link is a coherence problem: the reader cannot follow how one part
+leads to the next. It is not a contradiction, so it costs less than a Minor one.
+
+**The rule now** (`LINK_COST`, `MAX_CHARGED_LINKS` in `services/v7_scan.py`):
+
+- each missing link costs **Logical Support 3 points** (a Minor contradiction costs 5);
+- at most **3** are charged, the weakest-rated first; any more are still listed with their linking sentence but cost nothing, so a paper
+  split into many short parts is not crushed by them;
+- it never triggers the 84 or 69 ceiling, which belongs to Moderate and Critical findings;
+- it shows in the area's formula as "100 − 3 (Missing link) = 97%" and on its card as "Missing link (−3 points, Logical Support)".
+
+**Never after an Abstract** (`link_expected`). An abstract is a summary that stands on its own; no paper writes a sentence joining it to
+the Introduction. On paper 11 the Abstract → Introduction pair (overall 0.496) was a "missing link"; it no longer is. Its other one,
+Discussion → Conclusion (0.495), costs 3: Logical Support 97, average 91.75, shown as 92 before the Critical ceiling of 69.
+
+**Structured abstracts** (`ManuscriptParserService._fold_structured_abstract`). A PLOS ONE paper (Anbesaw et al. 2023) has an abstract
+with the subheadings Background, Methods, Results and Conclusion. They were read as the paper's own Methods, Results and Conclusion, so:
+
+- the scan compared the abstract with its own parts and flagged three missing links inside it (Abstract → Methods, Methods → Results,
+  Conclusion → Background);
+- the abstract was never compared with the paper's real Methods.
+
+Now short parts (300 words or fewer) that follow the Abstract in the usual order (background, aims, methods, results, conclusion), ending
+with results or a conclusion, are joined back into the Abstract when the paper then starts over (its Background, Introduction or Methods
+comes next). On 163 local test files only that paper is changed. Rescanned, its three false missing links are gone and a real mistake
+appears: the abstract reports **940** articles found, the Methods **935**, and then "making the total ... 930" (Critical, Evidence).
+

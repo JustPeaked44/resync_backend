@@ -439,6 +439,61 @@ class ManuscriptParserService:
         result["display_names"] = display_names
         result["section_blocks"] = blocks_by_section
 
+    # The labels a structured abstract uses (as in PLOS ONE, BMC, medical journals), by the order they come in.
+    ABSTRACT_PART_ORDER = {
+        "background": 0, "introduction": 0, "context": 0, "rationale": 0,
+        "objective": 1, "objectives": 1, "aim": 1, "aims": 1, "purpose": 1,
+        "method": 2, "methods": 2, "methodology": 2, "design": 2, "materials and methods": 2, "setting": 2, "participants": 2,
+        "results": 3, "findings": 3,
+        "conclusion": 4, "conclusions": 4, "discussion": 4, "implications": 4,
+    }
+    ABSTRACT_PART_MAX_WORDS = 300
+
+    @classmethod
+    def _fold_structured_abstract(cls, sections, order, roles, display_names):
+        """A structured abstract (Background / Methods / Results / Conclusion subheadings, each a short paragraph) was read as the
+        paper's own Methods, Results and Conclusion: the scan then compared the abstract with its own parts and flagged "missing links"
+        inside it, and the paper's real sections were paired with the abstract's. Those short parts, in their usual order right after
+        the Abstract and before the paper itself starts, are joined back into the Abstract."""
+        names = list(order)
+        start = next((i for i, name in enumerate(names) if roles.get(name) == "abstract"), None)
+        if start is None:
+            return sections, order, roles, display_names
+        base = lambda name: re.sub(r" \(\d+\)$", "", name).strip().lower()
+        folded, last_rank = [], -1
+        for name in names[start + 1:]:
+            rank = cls.ABSTRACT_PART_ORDER.get(base(name))
+            if rank is None or rank <= last_rank or len((sections.get(name) or "").split()) > cls.ABSTRACT_PART_MAX_WORDS:
+                break
+            folded.append(name)
+            last_rank = rank
+        rest = names[start + 1 + len(folded):]
+        # Only a real structured abstract: at least two parts that end with results or a conclusion, then the paper itself starts over
+        # (its Background, Introduction or Methods comes next). A short paper whose real sections are all brief does not start over.
+        restart = cls.ABSTRACT_PART_ORDER.get(base(rest[0])) if rest else None
+        if len(folded) < 2 or last_rank < 3 or len(rest) < 2 or restart is None or restart >= last_rank:
+            return sections, order, roles, display_names
+        abstract = names[start]
+        text = sections.get(abstract) or ""
+        for name in folded:
+            label = (display_names.get(name) or name).splitlines()[0]
+            text += "\n" + base(label).capitalize() + "\n" + (sections.get(name) or "")
+        sections = {name: value for name, value in sections.items() if name not in folded}
+        sections[abstract] = text.strip()
+        roles = {name: value for name, value in roles.items() if name not in folded}
+        display_names = {name: value for name, value in display_names.items() if name not in folded}
+        order = [name for name in names if name not in folded]
+        # "conclusion (2)" becomes "conclusion" again when the first one was the abstract's
+        renames = {name: base(name) for name in order if base(name) != name.lower() and base(name) not in [n.lower() for n in order]
+                   and sum(base(other) == base(name) for other in order) == 1}
+        if renames:
+            sections = {renames.get(name, name): value for name, value in sections.items()}
+            roles = {renames.get(name, name): value for name, value in roles.items()}
+            display_names = {renames.get(name, name): re.sub(r" \(\d+\)$", "", value) if name in renames else value
+                             for name, value in display_names.items()}
+            order = [renames.get(name, name) for name in order]
+        return sections, order, roles, display_names
+
     @classmethod
     def _parse_manuscript_sections(cls, text, template_toc=None, has_contents=False):
         # Remember whether the caller omitted the TOC entirely, before the
@@ -466,6 +521,10 @@ class ManuscriptParserService:
                 {role: role for role in parsed_sections},
             )
 
+            order = detection.get("section_order", list(parsed_sections))
+            display_names = detection.get("display_names", {})
+            parsed_sections, order, section_roles, display_names = cls._fold_structured_abstract(
+                parsed_sections, order, section_roles, display_names)
             return {
                 "parsed_sections": parsed_sections,
                 "total_sections_count": len(parsed_sections),
@@ -473,8 +532,8 @@ class ManuscriptParserService:
                 "auto_detected": True,
                 "structure": detection.get("structure", "headings"),
                 "detection_confidence": detection["confidence"],
-                "section_order": detection.get("section_order", list(parsed_sections)),
-                "display_names": detection.get("display_names", {}),
+                "section_order": order,
+                "display_names": display_names,
             }
 
         # Fallback to default TOC template if list is empty or invalid
