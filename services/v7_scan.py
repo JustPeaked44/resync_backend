@@ -180,7 +180,7 @@ def overall_from(values, power=None):
 
 
 PERFECT_SHOWN_BELOW = 99.0   # the highest overall score a paper with any lost point can get (scoring-2026-11-29.6)
-SCORING_VERSION = "scoring-2026-11-30.7"   # no missing link at a list, table or caption; tables and figures never a finding on their own. Bump on every rule change.
+SCORING_VERSION = "scoring-2026-11-30.8"   # supporting text filtered from what is read; no neighbour check skipped. Bump on every rule change.
 # History: scoring-2026-11-28 (statuses, rulebook, caps), scoring-2026-11-29 (review below 0.95, missing transition 0.5,
 # area = average of the neighbour rate and the far-apart rate), scoring-2026-11-29.2 (area = points / checks),
 # scoring-2026-11-29.3 (missing link = whole pair rated below 0.5, costs 0.5 in Context, Operational and Logical only),
@@ -202,7 +202,10 @@ SCORING_VERSION = "scoring-2026-11-30.7"   # no missing link at a list, table or
 # reports a real, quotable Minor difference even when the text flows (prompt 12); a result above p = 0.05 read as a link is Minor),
 # scoring-2026-11-30.6 (a continued table or a database table description is joined to the part before it, not compared on its own),
 # scoring-2026-11-30.7 (no missing link where two parts meet in a list, a table, a caption or a table description; advice that only
-# rewrites a table description or a figure introduction is dropped; the AI is told tables and figures are supporting context, prompt 13).
+# rewrites a table description or a figure introduction is dropped; the AI is told tables and figures are supporting context, prompt 13),
+# scoring-2026-11-30.8 (30.7 skipped whole neighbour checks at a list, table or caption and dropped any advice on a "Table N ..."
+# sentence; now data-dictionary entries, figure and diagram descriptions and bare captions are taken out of the text that is read,
+# a line with research figures is always kept, and every neighbour pair is checked on what is left).
 GRADED = ("Critical", "Moderate", "Minor")
 
 # What each grade means. A grade is decided by what the AI can QUOTE from the paper, never by the model's rating band.
@@ -599,9 +602,9 @@ def senseless_recommendation(item):
     if sentence and (" | " in sentence or _CITATION_LINE.search(sentence) or _CAPTION.match(sentence) or _CONTENTS_LINE.search(sentence)
                      or sentence.startswith(("\u25cf", "\u2022", "\u25aa"))):
         return True
-    # A database table description or a sentence that only introduces a figure or table is supporting text, not the argument
-    # (scoring-2026-11-30.7): rewriting it fixes nothing about whether the parts agree.
-    if sentence and (_TABLE_STORES_RE.search(sentence) or _FIGURE_LINE.match(sentence)):
+    # A data-dictionary entry, a figure or diagram description or a caption title is supporting text, not the argument: rewriting it
+    # fixes nothing about whether the parts agree. A sentence that reports research figures about a table is not one (descriptive_line).
+    if sentence and descriptive_line(sentence):
         return True
     return bool(_ASKS_FOR_EXTRA.search(item.get("issue") or "")) and not sentence
 
@@ -625,9 +628,41 @@ def _line_key(line):
     return re.sub(r"\s+", " ", line.strip().lower())
 
 
+# Supporting text that states no research claim (scoring-2026-11-30.8): a data-dictionary entry ("The User table stores account and
+# profile information ..."; a line of columns with keys and types), a sentence that describes a figure, diagram, illustration or screen
+# ("Figure 42 presents the Entity Relationship Diagram ...", "The following figures presented here are the User Interface Design ..."),
+# and a bare caption title ("Table 1. Characteristics of studies ..."). A line is only treated so when it is a whole line that ends a
+# sentence (a PDF line cut mid-sentence is never removed) and it carries no research figure: "Table 2 shows that 45% of the respondents
+# ..." is a result and is always kept, and so is any "Table N shows ..." sentence of the Results.
+_DESCRIBED_VISUAL_RE = re.compile(r"(?i)^\s*(?:(?:figure|fig\.|diagram|illustration|plate|screen(?:shot)?)\s*\d+|the\s+(?:following\s+)?"
+                                  r"(?:figures?|diagrams?|screens?|screenshots?|illustrations?)\b(?:\s+(?:above|below|presented\s+here))?)")
+_CAPTION_VERB_RE = re.compile(r"(?i)\b(?:shows?|presents?|reveals?|indicates?|summari[sz]es?|depicts?|illustrates?|displays?)\b")
+_VISUAL_LABEL_RE = re.compile(r"(?i)^\s*(?:table|figure|fig\.|chart|diagram|illustration|plate|screen|appendix)\s*[\dA-Z.]+")
+
+
+def descriptive_line(line, ends_paragraph=False):
+    """'dictionary', 'figure' or 'caption' when the line is supporting text with no research claim of its own; None otherwise.
+    `ends_paragraph`: the line is the last of its paragraph (a blank line or the end of the part follows), so it is a whole sentence
+    even without a full stop ("The NOTIFICATION table stores the in-app notifications sent to users")."""
+    text = (line or "").strip()
+    if not text or len(text.split()) > 60:
+        return None
+    whole = ends_paragraph or bool(re.search(r"[.!?:]\s*$", text))
+    if (_TABLE_STORES_RE.search(text) and whole) or len(_SCHEMA_WORDS_RE.findall(text)) >= 2:
+        kind = "dictionary"
+    elif _DESCRIBED_VISUAL_RE.match(text) and whole:
+        kind = "figure"
+    elif _CAPTION.match(text) and not _CAPTION_VERB_RE.search(text):
+        kind = "caption"
+    else:
+        return None
+    return None if has_figures(_VISUAL_LABEL_RE.sub("", text)) else kind
+
+
 def clean_analysis_text(sections):
-    """Only real body paragraphs are read by the model and the AI. Page numbers, "continued" captions, table rows and running
-    headers or footers (a short line repeated through the paper) are removed from every section's text. `sections` is a list of
+    """Only real body paragraphs are read by the model and the AI. Page numbers, "continued" captions, table rows, running
+    headers or footers (a short line repeated through the paper), and supporting text with no research claim (descriptive_line:
+    data-dictionary entries, figure and diagram descriptions, bare caption titles) are removed from every section's text. `sections` is a list of
     {name, text}; the same list is returned with cleaned text."""
     repeats = {}
     for section in sections:
@@ -638,8 +673,11 @@ def clean_analysis_text(sections):
     running = {key for key, count in repeats.items() if count >= 4}
     cleaned = []
     for section in sections:
-        kept = [line for line in section["text"].splitlines()
-                if not (_PAGE_NUMBER.match(line) or _CONTINUED.match(line) or " | " in line or _line_key(line) in running)]
+        lines = section["text"].splitlines()
+        ends = [index + 1 == len(lines) or not lines[index + 1].strip() for index in range(len(lines))]
+        kept = [line for line, last in zip(lines, ends)
+                if not (_PAGE_NUMBER.match(line) or _CONTINUED.match(line) or " | " in line or _line_key(line) in running
+                        or descriptive_line(line, ends_paragraph=last))]
         cleaned.append(dict(section, text="\n".join(kept).strip()))
     return cleaned
 
@@ -820,7 +858,6 @@ def assemble_flow(sections, ml_pairs):
             "pair_score": sum(scores[key] for key in pair_dimensions) / len(pair_dimensions) if scores else None,
             "numeric_applicable": applicable,
             "figures_in_sections": figures or applicable,
-            "structured_edge": index_b == index_a + 1 and structured_edge(sections[index_a]["text"], sections[index_b]["text"]),
             "words_a": len((sections[index_a]["text"] or "").split()),
             "words_b": len((sections[index_b]["text"] or "").split()),
             "scores": {key: scores[key] if scores else None for key in SCORE_KEYS},
@@ -1845,33 +1882,11 @@ def enough_text_for_link(pair):
 STANDALONE_PART = re.compile(r"(?i)^\s*(abstract|executive summary)(\s*\(\d+\))?\s*$")
 
 
-# A line that is not running prose: a numbered or bulleted list item ("4. Scroll to read the rest of the manuscript."), a table row, a
-# caption, a database table description ("The Payment Transaction table stores ..."), or a line that introduces a figure or table.
-_LIST_ITEM_LINE = re.compile(r"^\s*(?:\(?\d{1,2}[.)]|[a-z][.)]|[\u25cf\u2022\u25aa\u25e6\u2013*-])\s+\S")
-_FIGURE_LINE = re.compile(r"(?i)^\s*(?:(?:table|figure|fig\.|chart|diagram|illustration|plate|screen)\s*\d+|the\s+(?:following\s+)?(?:figures?|tables?|"
-                          r"diagrams?|screens?|illustrations?)\b[^.]{0,60}\b(?:shows?|presents?|illustrates?|depicts?|displays?|lists?))")
-
-
-def structured_line(line):
-    line = (line or "").strip()
-    return bool(line) and bool(_LIST_ITEM_LINE.match(line) or " | " in line or _FIGURE_LINE.match(line) or _TABLE_STORES_RE.search(line)
-                               or len(_SCHEMA_WORDS_RE.findall(line)) >= 1)
-
-
-def structured_edge(text_a, text_b):
-    """True when the first part ends, or the second begins, with a list, a table, a caption or a table description: a linking
-    sentence there would connect a list or a table to the next part, which helps no reader (2026-11-30: a sentence was suggested after
-    "The Payment Transaction table stores ..." and after "4. Scroll to read the rest of the manuscript.")."""
-    last = next((line for line in reversed((text_a or "").splitlines()) if line.strip()), "")
-    first = next((line for line in (text_b or "").splitlines() if line.strip()), "")
-    return structured_line(last) or structured_line(first)
-
-
 def link_expected(pair):
-    """A missing link can be judged: both parts are long enough, neither is a standalone abstract, and the two parts meet in running
-    prose, not in a list, a table, a caption or a table description (scoring-2026-11-30.7)."""
+    """A missing link can be judged: both parts are long enough and neither is a standalone abstract. Captions, diagram descriptions
+    and data-dictionary lines are already out of the text (descriptive_line), so the link is judged on the research text that is left."""
     return (enough_text_for_link(pair) and not STANDALONE_PART.match(pair.get("section_a") or "")
-            and not STANDALONE_PART.match(pair.get("section_b") or "") and not pair.get("structured_edge"))
+            and not STANDALONE_PART.match(pair.get("section_b") or ""))
 
 
 CAPTION = re.compile(r"^(table|figure|fig\.|chart|graph|appendix|source|note)\s*[\dIVXivx:.]", re.IGNORECASE)

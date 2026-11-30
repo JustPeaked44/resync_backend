@@ -740,3 +740,35 @@ reader needs a sentence there. For every kind of manuscript (research papers, th
   figure, diagram, screen or data dictionary, step-by-step instructions and list items as supporting context; to report them only
   when they take part in a real contradiction (for example a table description with a different sample size from the Methodology);
   and to leave out stylistic, formatting or trivial observations.
+
+## 29. Supporting text is filtered from what is read, not whole checks (`scoring-2026-11-30.8`)
+
+**What 30.7 got wrong** (found on review, 2026-12-01):
+
+1. It skipped the whole neighbour check (no missing link could be found) when a part ended or the next began with a list, a table row,
+   a caption or a table description, even when the research prose around it needed a connection. It also fired on a line with a single
+   database word ("not null").
+2. It dropped any advice on a sentence starting "Table N" or "Figure N", including a results sentence such as "Table 2 shows that 45%
+   of the respondents ...".
+3. Captions and data-dictionary lines were still in the text the model and the AI read, which is where the irrelevant findings came from.
+
+**The rule now** (`descriptive_line`, used by `clean_analysis_text` and `senseless_recommendation`): a line is taken out of what is read
+when it is supporting text with no research claim of its own:
+
+- a **data-dictionary entry** ("The User table stores account and profile information ...", a line of columns with keys and types);
+- a **figure, diagram, illustration or screen description** ("The following figures presented here are the User Interface Design ...",
+  "The figure above illustrates ...");
+- a **bare caption title** ("Table 1. Characteristics of studies on depression ...").
+
+A line is only taken out when it is whole (it ends a sentence or its paragraph; a PDF line cut mid-sentence is kept), when it is at most
+60 words (a long paragraph that opens with "Figure 4 presents ..." and then explains the system's modules is research content and is
+read), and when it carries no research figure ("Table 2 shows that 45% ..." and every "Table N shows ..." sentence of the Results are
+kept). The pairs themselves are unchanged: every neighbour pair and every must-match pair is checked on the text that is left, a
+missing link between two parts' prose still costs 3 points, and a part left with nothing to compare is not compared (no deduction).
+
+On the local test files the filter takes out data-dictionary entries and interface or diagram descriptions in the capstones, and at most
+one bare caption title in a journal paper; no results sentence of any journal paper is touched.
+
+Tests: `tests/test_relevance_filtering.py` covers the ten cases of the review (caption, illustration description, data dictionary,
+prose next to a technical part, a real objectives-conclusion contradiction, a methodology mismatch, a numeric disagreement, a pair mixing
+prose and captions, insufficient evidence, one problem charged once) and that a results sentence about a table is never filtered.

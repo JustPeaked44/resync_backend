@@ -244,7 +244,7 @@ def test_full_v7_response_contract_and_legacy_deserialization(assembled_scan):
                          # how each check earned its point (Phase 2: services/v7_scan.py manuscript_score)
                          "score_trace", "figures_in_sections", "recommendations_dropped",
                          # how many words each part has: a part under MIN_LINK_WORDS is never flagged for a missing link
-                         "words_a", "words_b", "structured_edge"}
+                         "words_a", "words_b"}
     assert set(pair["score_trace"]["checks"]) == {"context_alignment", "operational_alignment", "evidence_consistency", "logical_support"}
     assert set(pair["scores"]) == {"objectives_alignment", "methodology_fit", "numeric_consistency",
                                    "claim_support", "overall_coherence"}
