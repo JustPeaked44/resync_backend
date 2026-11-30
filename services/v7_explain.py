@@ -150,6 +150,33 @@ def already_there(sentence, text, placement):
     return any(difflib.SequenceMatcher(None, wanted, _squash(piece)).ratio() >= 0.85 for piece in edge)
 
 
+CLOSE_QUOTE = 0.85   # how alike a quote must be to a sentence of the section to stand for it
+
+
+def closest_sentence(quote, text):
+    """The section's own sentence that the AI quoted with small slips (a changed word, dropped punctuation), or None.
+
+    A finding whose quote is not word for word in the paper used to be dropped. A quote at least CLOSE_QUOTE alike to one real
+    sentence (or wholly inside it, when it is at least 8 words) now stands, shown with the paper's exact words, so the evidence is
+    still the student's own text (2026-11-30)."""
+    wanted = _squash(quote)
+    if len(wanted.split()) < 5 or not text:
+        return None
+    best, best_ratio = None, 0.0
+    for line in text.splitlines():
+        for piece in re.split(r"(?<=[.!?])\s+", line):
+            piece = piece.strip()
+            have = _squash(piece)
+            if not have:
+                continue
+            if len(wanted.split()) >= 8 and wanted in have:
+                return piece
+            ratio = difflib.SequenceMatcher(None, wanted, have).ratio()
+            if ratio > best_ratio:
+                best, best_ratio = piece, ratio
+    return best if best_ratio >= CLOSE_QUOTE else None
+
+
 def recommendation_category(value, scores):
     category = value.strip().lower() if isinstance(value, str) else ""
     category = CATEGORY_ALIASES.get(category, category)
@@ -184,11 +211,11 @@ def normalize_explanation(raw, scores, role_a, text_a, role_b, text_b, adjacent=
         cleaned = plain_text(quote)
         _, ok = gemini.verify_quote(cleaned, source[section])
         if not ok:
-            return None
+            return closest_sentence(cleaned, source[section])
         pattern = re.sub(r"(?:\\ )+", lambda _: r"\s+", re.escape(cleaned))
         pattern = pattern.replace("'", "['‘’]").replace('"', '["“”]')
         match = re.search(pattern, source[section], flags=re.I)
-        return match.group() if match else None
+        return match.group() if match else closest_sentence(cleaned, source[section])
 
     issues, unverified = [], []
     for item in raw.get("highlighted_inconsistencies", []) if isinstance(raw.get("highlighted_inconsistencies"), list) else []:
@@ -246,9 +273,11 @@ def normalize_explanation(raw, scores, role_a, text_a, role_b, text_b, adjacent=
             bridges = []
     bridges = bridges[:2] if adjacent else []   # a linking sentence only makes sense between neighboring sections
     allowed = [key for key in DIMENSION_KEYS if key != "numeric_consistency" or scores.get("numeric_applicable")]
-    # Gemini's own pick flips between runs on near-ties, so the issue is charged to the part the model rated weakest for
-    # this pair: the same answer every scan, and it matches the numbers shown in the score boxes.
-    failed = "none" if severity == "None" else min(allowed, key=lambda key: scores[key])
+    # The area is the one the AI named for the problem it quoted (2026-11-30): before, every finding went to whichever area the
+    # model happened to rate lowest for the pair, so a conclusion overclaiming its results could land in Operational Alignment.
+    # The verdict cache keeps the answer the same from one scan to the next. The model's weakest area is only the fallback.
+    named = raw.get("failed_dimension").strip() if isinstance(raw.get("failed_dimension"), str) else ""
+    failed = "none" if severity == "None" else (named if named in allowed else min(allowed, key=lambda key: scores[key]))
     summary = raw.get("link_summary")
     comparison = raw.get("comparison") if isinstance(raw.get("comparison"), dict) else {}
     return {"severity": severity, "failed_dimension": failed, "coherence_scores": coherence_scores(scores), "link_summary": friendly(summary) if isinstance(summary, str) else "",

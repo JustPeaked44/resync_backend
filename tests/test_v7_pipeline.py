@@ -263,7 +263,7 @@ def test_full_v7_response_contract_and_legacy_deserialization(assembled_scan):
                                                 "pair_order", "category", "original_sentence", "recommended_revision",
                                                 "recommendation_text", "recommendation_priority", "issue", "kind",
                                                 # Phase 2: what to do, why, and where the quoted passages are
-                                                "title", "severity", "sections", "problem", "why_it_matters", "action", "passages"}
+                                                "title", "severity", "sections", "problem", "why_it_matters", "action", "passages", "found_by"}
     passage = payload["recommendations"][0]["passages"][0]
     assert passage["role"] == "to_change" and passage["paragraph"] is not None and passage["char_start"] is not None
     assert payload["recommendations"][0]["recommendation_id"]

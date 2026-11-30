@@ -361,10 +361,10 @@ def test_a_transient_gemini_failure_is_retried_and_exhausted_retries_leave_sever
     assert failed["severity"] is None and failed["failed_dimension"] is None
 
 
-def test_no_op_edits_and_meta_bridges_are_dropped_and_the_weakest_dimension_is_charged():
+def test_no_op_edits_and_meta_bridges_are_dropped_and_the_ais_own_area_is_charged():
     scores = dict(SCORES, overall_coherence=0.5, objectives_alignment=0.6, methodology_fit=0.3,
                   numeric_consistency=0.1, claim_support=0.5, numeric_applicable=False)
-    raw = {"severity": "Moderate", "failed_dimension": "claim_support",   # Gemini's pick is advisory only
+    raw = {"severity": "Moderate", "failed_dimension": "claim_support",   # the AI names the area of the problem it quoted
            "recommendations": [
                {"section": "A", "original_sentence": "Same sentence here.", "issue": "i", "recommended_revision": "Same  sentence   here."},
                {"section": "A", "original_sentence": "Another one.", "issue": "i", "recommended_revision": "A better one."}],
@@ -374,8 +374,11 @@ def test_no_op_edits_and_meta_bridges_are_dropped_and_the_weakest_dimension_is_c
     result = v7_explain.normalize_explanation(raw, scores, "A", "Same sentence here. Another one.", "B", "B text.")
     assert [r["original_sentence"] for r in result["recommendations"]] == ["Another one."]
     assert [b["sentence"] for b in result["bridges"]] == ["The tables store the data entered on the screens."]
-    # methodology is the weakest part the model rated; numeric is excluded because it does not apply here
-    assert result["failed_dimension"] == "methodology_fit"
+    # 2026-11-30: the AI's own area is kept (before, the model's weakest area, methodology here, was charged)
+    assert result["failed_dimension"] == "claim_support"
+    # without a valid area from the AI, the model's weakest applicable one is the fallback (numeric does not apply here)
+    assert v7_explain.normalize_explanation(dict(raw, failed_dimension="numeric_consistency"), scores, "A", "Same sentence here. Another one.",
+                                            "B", "B text.")["failed_dimension"] == "methodology_fit"
     assert v7_explain.normalize_explanation(dict(raw, severity="None"), scores, "A", "t", "B", "t")["failed_dimension"] == "none"
 
 
@@ -532,3 +535,12 @@ def test_malformed_gemini_answers_leave_pairs_unreviewed_instead_of_crashing(mon
     assert batch == {}   # no pair is answered, so the caller reviews it one by one or leaves it unreviewed
     single = asyncio.run(v7_explain.explain_pair("A", "A text.", "B", "B text.", SCORES, [], []))
     assert single["severity"] is None and single["failed_dimension"] is None   # unknown: neither cleared nor penalized
+
+
+def test_a_quote_with_small_slips_stands_with_the_papers_own_words():
+    """2026-11-30: a finding was dropped when the AI's quote differed from the paper by a word or a comma."""
+    text = "The study used a descriptive correlational design with 292 nursing students from one college. Data were analyzed."
+    near = v7_explain.closest_sentence("The study used a descriptive-correlational design with 292 nursing students from a college", text)
+    assert near == "The study used a descriptive correlational design with 292 nursing students from one college."
+    assert v7_explain.closest_sentence("The study used an experimental design with 40 pupils in two schools", text) is None
+    assert v7_explain.closest_sentence("Data were", text) is None   # too short to stand for a sentence

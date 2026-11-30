@@ -155,7 +155,7 @@ def overall_from(values, power=None):
 
 
 PERFECT_SHOWN_BELOW = 99.0   # the highest overall score a paper with any lost point can get (scoring-2026-11-29.6)
-SCORING_VERSION = "scoring-2026-11-30"   # fixed cost per verified problem; p-values above 0.05 called significant. Bump on every rule change.
+SCORING_VERSION = "scoring-2026-11-30.2"   # objective-first check; the AI's own area; a recheck lowers instead of drops. Bump on every rule change.
 # History: scoring-2026-11-28 (statuses, rulebook, caps), scoring-2026-11-29 (review below 0.95, missing transition 0.5,
 # area = average of the neighbour rate and the far-apart rate), scoring-2026-11-29.2 (area = points / checks),
 # scoring-2026-11-29.3 (missing link = whole pair rated below 0.5, costs 0.5 in Context, Operational and Logical only),
@@ -166,7 +166,9 @@ SCORING_VERSION = "scoring-2026-11-30"   # fixed cost per verified problem; p-va
 # scoring-2026-11-29.8 (a missing link is a writing tip with a linking sentence and costs no point: the score is about agreement),
 # scoring-2026-11-29.9 (a number whose words and digits differ is Minor; an effect claimed in a correlational study is Moderate),
 # scoring-2026-11-30 (area = 100 minus a fixed cost per verified problem: Critical 30, Moderate 15, Minor 5; a result called
-# significant with p above 0.05 is Moderate; effect claims are also read in the abstract and conclusion without "this study").
+# significant with p above 0.05 is Moderate; effect claims are also read in the abstract and conclusion without "this study"),
+# scoring-2026-11-30.2 (an objective the paper never answers is Moderate; an AI finding is charged to the area the AI named; a finding
+# the second review misses is lowered one grade instead of dropped; a near-exact quote stands).
 GRADED = ("Critical", "Moderate", "Minor")
 
 # What each grade means. A grade is decided by what the AI can QUOTE from the paper, never by the model's rating band.
@@ -876,7 +878,8 @@ def apply_figure_conflicts(flow, sections):
         explanation["recommendations"].append({
             "section": b["name"], "original_sentence": sentence_b, "recommended_revision": fixed, "kind": "edit",
             "issue": f"This section reports {number_b:,} {group} but {a['name']} reports {number_a:,}. Use the correct number in both places.",
-            "category": "numeric"})
+            "category": "numeric",
+            "source": "Headcount check: the number of participants is compared across the two parts (fixed rule)"})
         charge_dimension(explanation, "numeric_consistency", "Moderate")
         pair["numeric_applicable"] = True
         pair["explanation"] = explanation
@@ -946,7 +949,8 @@ def apply_stat_conflicts(flow, sections):
             "section": fix_section["name"], "original_sentence": fix_sentence, "recommended_revision": fixed, "kind": "edit",
             "issue": (f"This sentence reports {say(wrong)} = {value}, but {ref_section['name'].title()} reports {say(right)} = {value} for the "
                       f"same test. Check which is correct and use it in both places."),
-            "category": "numeric"})
+            "category": "numeric",
+            "source": "Statistics check: the same test result is compared across the two parts (fixed rule)"})
         charge_dimension(explanation, "numeric_consistency", "Minor")
         pair["numeric_applicable"] = True
         pair["explanation"] = explanation
@@ -1079,7 +1083,8 @@ def apply_words_digits_conflicts(flow, sections):
                 "section": section["name"], "original_sentence": sentence, "recommended_revision": fixed, "kind": "edit",
                 "issue": (f'"{words}" means {value:,}, but the digits in brackets say {digits}. Check which is correct and make the words '
                           f"and the digits the same."),
-                "category": "numeric"})
+                "category": "numeric",
+            "source": "Number check: the number in words is compared with its digits (fixed rule)"})
             charge_dimension(explanation, "numeric_consistency", "Minor")
             pair["numeric_applicable"] = True
             pair["explanation"] = explanation
@@ -1199,7 +1204,8 @@ def apply_causal_claim_conflicts(flow, sections, roles):
                 "section": name, "original_sentence": sentence, "recommended_revision": fixed, "kind": "edit",
                 "issue": ("A correlational study can show that two things are related, not that one affects the other. Describe it as a "
                           "relationship, as the methods and the conclusion do."),
-                "category": "claims"})
+                "category": "claims",
+            "source": "Design check: an effect claimed in a correlational study (fixed rule)"})
         charge_dimension(explanation, "claim_support", "Moderate")
         pair["explanation"] = explanation
 
@@ -1263,10 +1269,50 @@ def apply_significance_conflicts(flow, sections):
             explanation["recommendations"].append({
                 "section": section["name"], "original_sentence": sentence, "recommended_revision": revision, "kind": "edit",
                 "issue": f"{p_text} is above 0.05, so that result is not statistically significant. Report it as not significant.",
-                "category": "numeric"})
+                "category": "numeric",
+            "source": "p-value check: a result called significant is compared with its p-value (fixed rule)"})
             charge_dimension(explanation, "numeric_consistency", "Moderate")
             pair["numeric_applicable"] = True
             pair["explanation"] = explanation
+
+
+# ---- Objective-first: an aim the paper never answers (services/objective_trace.py) ----------------------------------------
+def apply_objective_conflicts(flow, sections, roles, general):
+    """Adds a quoted Moderate finding in Context Alignment for every stated aim (the general objective, the abstract's aim, each
+    numbered objective and sub-item) whose key terms appear in none of the Results, Discussion and Conclusion. The finding quotes the
+    aim, sits on a pair of the aim's part and a results part, and says what to report."""
+    from services import objective_trace
+    result = objective_trace.trace(sections, roles or {}, general)
+    index_of = {section["name"]: index for index, section in enumerate(sections)}
+    results_at = [index_of[name] for name in result["sections"]["results"] + result["sections"]["conclusion"] if name in index_of]
+    for aim in objective_trace.unanswered(result):
+        index = index_of.get(aim["section"])
+        if index is None or aim["quote"] not in (sections[index]["text"] or ""):
+            continue
+        # a pair of the aim's part and a results or conclusion part, one that holds no other finding first (one card per problem)
+        candidates = [p for other in results_at for p in [_pair_with(flow, index, other)] if p is not None]
+        pair = next((p for p in candidates if not _has_finding(p)), None) or (candidates[0] if candidates else _pair_with(flow, index))
+        if pair is None:
+            continue
+        explanation = pair["explanation"] or _empty_explanation()
+        if any(item.get("quote") == aim["quote"] for item in explanation["highlighted_inconsistencies"]):
+            continue
+        label = {"general": "The general objective", "abstract": "The aim stated in the abstract"}.get(aim["kind"], f"Objective {aim['number']}")
+        where = " and ".join(part for part, names in (("the Results", result["sections"]["results"]),
+                                                       ("the Conclusion", result["sections"]["conclusion"])) if names)
+        explanation["highlighted_inconsistencies"].append({
+            "section": aim["section"], "quote": aim["quote"], "what": f"{label} is never answered",
+            "why": f'{label} is about "{aim["text"]}", but {where} never report it.', "source": "objective trace"})
+        explanation["recommendations"].append({
+            "section": aim["section"], "original_sentence": aim["quote"], "kind": "note",
+            "recommended_revision": f'Report what the study found about "{aim["text"]}" in the Results and answer it in the Conclusion, '
+                                    f"or remove it from the objectives if it was not studied.",
+            "issue": f'{label} asks about "{aim["text"]}", but no result or conclusion answers it. Every objective must be answered.',
+            "action": f'Answer {label[0].lower() + label[1:]} in the Results and the Conclusion, or remove it.',
+            "category": "objectives",
+            "source": "Objective trace: each objective is looked for in the Results, Discussion and Conclusion (fixed rule)"})
+        charge_dimension(explanation, "objectives_alignment", "Moderate")
+        pair["explanation"] = explanation
 
 
 # ---- "different studies": three independent checks must agree --------------------------------------------------------
@@ -1433,16 +1479,25 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None):
                 pair["explanation"] = answers[pair["order"]]
 
     async def second_opinion(group):
-        """A contradiction only counts when a second review of just these pairs also finds one."""
+        """Every contradiction is put to a second review of just these pairs. When the second review does not find it, the finding is
+        lowered one grade instead of dropped (2026-11-30): a quoted problem that only one of two reviews saw is still worth fixing, but
+        with less weight. A Minor that is not confirmed is dropped."""
         try:
             with gemini.purpose("rechecks"):
                 answers = await asyncio.wait_for(explain_batch(batch_items(group)), EXPLAIN_TIMEOUT)
         except asyncio.TimeoutError:
             return   # not confirmed, not denied: the first verdict stands
+        lower = {"Critical": "Moderate", "Moderate": "Minor", "Minor": "None"}
         for pair in group:
             second = answers.get(pair["order"])
-            if second is not None and second["severity"] == "None":
+            if second is None or second["severity"] != "None":
+                continue
+            first = pair["explanation"]
+            if lower.get(first["severity"], "None") == "None":
                 pair["explanation"] = second
+            else:
+                first["severity"] = lower[first["severity"]]
+                first["rechecked"] = "lowered: the second review did not find it"
 
     to_explain = select_pairs_to_explain(flow, sections, roles)
     # A pair whose text the AI has already judged keeps that verdict, so the same paper always gets the same score, and the
@@ -1515,6 +1570,8 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None):
         apply_causal_claim_conflicts(flow, sections, roles)   # "its effects on" in a correlational study
         apply_words_digits_conflicts(flow, sections)      # "one thousand ninety-three (1,081)": inside one section
         apply_significance_conflicts(flow, sections)      # "significantly correlated ... (p = 0.088)": inside one section
+        from services.v7_explain import PAPER_OBJECTIVE
+        apply_objective_conflicts(flow, sections, roles, PAPER_OBJECTIVE.get())   # an objective the paper never answers
         # Always run (one request): without it a pair rated very low that the AI cleared is scored from its rating alone and shows as
         # "estimated" (2026-11-29: skipped over budget, one pair lost about 0.7 of a point in three areas).
         await apply_subject_check(flow, sections)
@@ -1728,7 +1785,9 @@ def flatten_explanations(flow, sections=None):
             return norm(item["original_sentence"]) in norm(text)
 
         offered = pair_recommendations if (pair.get("severity") or explanation.get("severity")) in ADVISED else []
-        advice = [item for item in offered if not senseless_recommendation(item) and in_section(item)]
+        # A fixed rule quotes exactly what it checked (a numbered objective such as "1.3. marital status; and" looks like a label),
+        # so only the AI's advice goes through the label filter.
+        advice = [item for item in offered if (item.get("source") or not senseless_recommendation(item)) and in_section(item)]
         pair["recommendations_dropped"] = len(offered) - len(advice)   # unsupported advice is left out, and the report says so
         sides = {item["section"] for item in advice}
         if len(sides) > 1:
@@ -1755,6 +1814,7 @@ def flatten_explanations(flow, sections=None):
             category = item.get("category") if item.get("category") in ("objectives", "methodology", "claims", "numeric") else fallback_category
             add = item.get("kind") == "add"
             other = names[1] if item["section"] == names[0] else names[0]
+            note = item.get("kind") == "note"
             if add:
                 passages = [{"role": "anchor", "section": item["section"], "text": item.get("anchor_sentence")}] if item.get("anchor_sentence") else []
                 action = (f'Add the suggested sentence {"after the last" if item.get("placement") == "end" else "before the first"} '
@@ -1763,13 +1823,16 @@ def flatten_explanations(flow, sections=None):
                 passages = [{"role": "to_change", "section": item["section"], "text": item["original_sentence"]}]
                 if evidence.get(other):
                     passages.append({"role": "evidence", "section": other, "text": evidence[other]})
-                action = f'Replace the highlighted sentence in "{item["section"]}" with the suggested revision.'
+                action = (item.get("action") if note else None) or f'Replace the highlighted sentence in "{item["section"]}" with the suggested revision.'
             recommendations.append({"recommendation_id": str(uuid.uuid4()),
                                     "id": f"r-{pair['order']}-{number}",
                                     "section_a": names[0], "section_b": names[1], "pair_order": pair["order"],
                                     "original_sentence": item["original_sentence"],
                                     "issue": item.get("issue", ""),
-                                    "kind": item.get("kind") if item.get("kind") in ("edit", "add") else "edit",
+                                    "kind": item.get("kind") if item.get("kind") in ("edit", "add", "note") else "edit",
+                                    # Where the finding came from, shown on its card: a fixed rule names itself; the rest is the AI review.
+                                    "found_by": item.get("source") or ("AI review: a linking sentence between the two parts" if add
+                                                                       else "AI review of the two parts, quoting the paper"),
                                     **({"placement": item["placement"]} if item.get("placement") in ("start", "end") else {}),
                                     **({"anchor_sentence": item["anchor_sentence"]} if item.get("anchor_sentence") else {}),
                                     "section": item["section"],

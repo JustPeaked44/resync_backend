@@ -554,7 +554,11 @@ class RecommendationReport(BaseModel):
         default=None, exclude_if=lambda value: value is None)
     original_sentence: Optional[str]
     issue: str = ""
-    kind: Literal["edit", "add"] = "edit"
+    # edit: replace a sentence; add: a linking sentence; note: something to report or fix that no single sentence can carry (an
+    # objective the paper never answers), with the action to take instead of a rewritten sentence.
+    kind: Literal["edit", "add", "note"] = "edit"
+    # Where the finding came from: a named fixed rule, or the AI review of the two parts (shown on the card, 2026-11-30).
+    found_by: Optional[str] = Field(default=None, exclude_if=lambda value: value is None)
     placement: Optional[Literal["start", "end"]] = Field(default=None, exclude_if=lambda value: value is None)
     # For a linking sentence to add: the prose sentence it goes right after ("end") or right before ("start").
     anchor_sentence: Optional[str] = Field(default=None, exclude_if=lambda value: value is None)
@@ -890,6 +894,7 @@ async def _execute_scan_pipeline(
     # no section is headed as the objectives, the section stating it takes the objectives role, so "Parts that must agree" compares
     # it with the methodology, results, discussion, conclusion and abstract; every AI pair review is also told what it is.
     from services import objectives as _objectives
+    from services import objective_trace as _objective_trace
     from services import v7_explain as _v7_explain
     objective_info = _objectives.with_objective_role(sections, section_roles)
     section_roles, paper_objective = objective_info["roles"], objective_info["objective"]
@@ -935,6 +940,8 @@ async def _execute_scan_pipeline(
     overall_score, breakdown = manuscript_score(manuscript_flow, ml_result.get("transition_averages"))
     pairing_info = pairing.pairing_summary(manuscript_flow, sections, section_roles, excluded_sections, pair_choices)
     pairing_info["general_objective"] = paper_objective and {key: paper_objective[key] for key in ("section", "sentence") if key in paper_objective}
+    # Every stated aim and where it was found (Methodology, Results/Discussion, Conclusion): the basis of the objective check.
+    pairing_info["objective_trace"] = _objective_trace.public_trace(_objective_trace.trace(sections, section_roles, paper_objective))
     scoring_info = scoring_summary(manuscript_flow, breakdown, (ai_synthesis or {}).get("review_status"))
 
     # ------------------------------------------------------------------

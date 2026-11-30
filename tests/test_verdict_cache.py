@@ -210,7 +210,7 @@ def test_a_loosely_linked_neighbor_pair_with_only_one_linking_sentence_is_comple
     assert [len(p["explanation"]["bridges"]) for p in flow[:2]] == [2, 2]
 
 
-def test_a_contradiction_only_counts_when_a_second_review_agrees(monkeypatch, ai):
+def test_a_contradiction_the_second_review_misses_is_lowered_one_grade(monkeypatch, ai):
     sections, flow = paper(["alpha words here", "beta words here", "gamma words here", "delta words here"])
     calls = {"n": 0}
 
@@ -222,8 +222,9 @@ def test_a_contradiction_only_counts_when_a_second_review_agrees(monkeypatch, ai
 
     monkeypatch.setattr(v7_explain, "explain_batch", flips)
     asyncio.run(explain_flow(sections, flow))
-    # all three pairs were flagged first; the second look confirmed only pair 2
-    assert severities(flow) == ["None", "Moderate", "None"]
+    # all three pairs were flagged Moderate first; the second look confirmed only pair 2, so the other two are lowered to Minor
+    # (2026-11-30: before, they were dropped, so a real problem counted only when two AI answers agreed)
+    assert severities(flow) == ["Minor", "Moderate", "Minor"]
 
 
 def test_when_the_second_review_cannot_run_the_first_verdict_stands(monkeypatch, ai):

@@ -1,6 +1,6 @@
 # How Resync scores a manuscript
 
-Scoring version: `scoring-2026-11-30` (stored in every report as `scoring.scoring_version`, and shown in the score explanation and in the PDF).
+Scoring version: `scoring-2026-11-30.2` (stored in every report as `scoring.scoring_version`, and shown in the score explanation and in the PDF).
 
 A report keeps the rules it was scored with. A report made with older rules says so ("Newer rules exist: scan again to use them"), so its numbers are never mistaken for the current rules. Bump `SCORING_VERSION` in `services/v7_scan.py` and `CURRENT_SCORING_VERSION` in the frontend (`src/screens/results/traceability.ts`) together on every rule change.
 
@@ -17,6 +17,7 @@ A report keeps the rules it was scored with. A report made with older rules says
 | `scoring-2026-11-29.8` | **A missing link is a writing tip and costs no point.** The score only drops when parts disagree. See section 20. |
 | `scoring-2026-11-29.9` | **Two fixed-rule checks:** a number written in words and digits that differ, and an effect claimed in a correlational study. See section 21. |
 | `scoring-2026-11-30` | **Area = 100 minus a fixed cost per verified problem** (Critical 30, Moderate 15, Minor 5), whatever the length of the paper. A result called significant with p above 0.05 is found. "Table 2 shows..." paragraphs are read again. See section 22. |
+| `scoring-2026-11-30.2` | **Objective-first check**, the **AI's own area** for its findings, a finding the recheck misses is **lowered, not dropped**, near-exact quotes stand, and every recommendation says **where it came from**. See section 23. |
 The code is `manuscript_score`, `_check`, `enforce_severity`, `score_cap` and `scoring_summary` in `services/v7_scan.py`.
 How the pairs are chosen is in [PAIRING.md](PAIRING.md).
 
@@ -575,3 +576,42 @@ None of the new rules fired on the 30 other saved and test papers.
 **Progress bar.** The bar was a curve over time only, so a two-minute scan stood near 30% and then jumped to 100%. The status of a
 running scan now carries `progress` (0-99) from its real steps: reading 3, parsing 8, model rating 15, AI review 35 to 90 (moved by
 each AI request against the expected number), scoring 92, saving 97 (`services/scan_progress.py`).
+
+## 23. Objective first, stricter AI findings, and where each finding came from (`scoring-2026-11-30.2`)
+
+**Objective-first check** (`services/objective_trace.py`, `apply_objective_conflicts`). A paper is consistent when it answers what it set
+out to study. Before any pair is judged, the paper's aims are read:
+
+- the general objective (section 18), when it is a whole sentence stating this paper's aim, in the abstract, objectives or introduction;
+- the aim stated in the abstract;
+- every numbered specific objective or sub-problem, with its sub-items ("1. What is the profile ... in terms of: 1.1 gender; 1.2 age;
+  ..."). A line that wraps is joined to its item; the list stops at the hypotheses, scope or definitions.
+
+The key terms of each aim are its content words: question words, research verbs ("determine", "assess"), number words and the names of
+places and institutions (a capitalised word inside the sentence) are left out. A profile variable also counts when the paper reports its
+values: "female" answers "gender", "single" answers "marital status" (`VALUE_WORDS`). Each aim is looked for in the Methodology, the
+Results and Discussion, and the Conclusion: a short aim (1-2 terms) needs all of them, 3 terms two of them, a longer aim 40%.
+
+An aim found in neither the Results/Discussion nor the Conclusion is a **Moderate** issue in Context Alignment. The finding quotes the aim,
+sits on a pair of the aim's part and a results part, and its card says what to do ("Report what the study found about ... or remove it
+from the objectives"). The Methodology is traced and shown, but never flagged: it says how the study was done, not the outcome words of an
+aim. The whole trace is kept in `pairing.objective_trace` and shown in "What we checked" as a table (objective × Methods / Results /
+Conclusion), so the basis of the check can be read and defended.
+
+Tested on 33 papers: the nursing thesis's 22 objectives and sub-items all trace; the only two flags are real (an aim about
+gamification with results about wine tasting; an app study whose results never mention the app).
+
+**Stricter, still quoted, AI findings** (`services/v7_explain.py`, `explain_flow`; prompt version 11):
+
+1. **The AI's own area.** An AI finding is charged to the area the AI named for it (aims, methods, numbers or claims). Before, it went to
+   whichever area the model happened to rate lowest for the pair, so a conclusion overclaiming its results could cost Operational
+   Alignment. The model's weakest area is only the fallback when the AI names none.
+2. **A finding the recheck misses is lowered, not dropped.** Every AI finding gets a second review. When the second review does not find
+   it, the finding is lowered one grade (Critical to Moderate, Moderate to Minor), and only an unconfirmed Minor is dropped. Before, a
+   real, quoted problem counted only when two AI answers agreed.
+3. **A near-exact quote stands.** A finding whose quote differs from the paper by a word or a comma (at least 85% alike to one sentence,
+   or wholly inside it) is kept and shown with the paper's own sentence. Before, it was dropped as "not quoted".
+
+**Where each finding came from.** Every recommendation carries `found_by`, shown on its card: the fixed rule that found it (objective
+trace, headcount, statistics, number in words and digits, p-value, design check), marked "a fixed rule, the same on every scan", or
+"AI review of the two parts, quoting the paper". The score explanation already lists what each problem cost (section 22).
