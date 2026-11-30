@@ -38,3 +38,19 @@ def test_the_ai_is_told_that_a_real_quotable_difference_is_a_minor_issue():
     prompt = v7_explain.BATCH_PROMPT.replace("{rules}", v7_explain.STRICT_RULES)
     assert "A \"Minor\" issue needs only a real, quotable difference" in prompt
     assert "If it makes sense, pass it." not in prompt
+
+
+def test_a_continued_table_or_a_database_table_description_joins_the_part_before_it():
+    """2026-11-30: "Recommendation" (a data-dictionary entry, "The Recommendation table stores ...") and "Comparative Matrix Summary
+    Cont'd" got the Conclusion role from their headings, and the AI compared a database table with the Results."""
+    prose = "The researchers designed the database for the system and describe each table that the system uses in this part. " * 3
+    parsed = {"database design": prose, "recommendation": "The Recommendation table stores suggested improvements produced by an "
+              "analysis run, with an optional target section and a priority for each one of them in the system.",
+              "findings": "Most respondents rated the system as very useful and easy to use in the survey that was conducted. " * 2,
+              "comparative matrix summary cont'd": "Table 2.2 continues the comparison of the six systems reviewed in this study above, feature by feature."}
+    roles = {"database design": "methodology", "recommendation": "conclusion", "findings": "results",
+             "comparative matrix summary cont'd": "conclusion"}
+    kept, excluded = v7_scan.comparable_sections_report(parsed, list(parsed), roles)
+    assert [section["name"] for section in kept] == ["database design", "findings"]
+    assert "The Recommendation table stores" in kept[0]["text"] and "Table 2.2 continues" in kept[1]["text"]
+    assert {item["name"] for item in excluded if item["reason"].startswith("Joined")} == {"recommendation", "comparative matrix summary cont'd"}

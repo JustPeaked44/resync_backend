@@ -68,6 +68,19 @@ MAIN_PART_ROLES = {"abstract", "introduction", "objectives", "literature", "meth
                    "recommendations", "limitations"}
 MIN_PART_WORDS = 15
 MIN_OTHER_PART_WORDS = 40
+# A part that only continues another one is joined to the part before it (scoring-2026-11-30.6): a continued table ("Comparative Matrix
+# Summary Cont'd", "Report page (continued)") or a database table description from a data dictionary ("The Recommendation table stores
+# suggested improvements ...", a list of columns with their keys and types). Their headings ("Recommendation", "Summary") gave them a
+# Conclusion role, so the AI compared a database table with the Results and flagged it.
+_CONTINUED_RE = re.compile(r"(?i)\bcont\W?d\b|\bcontinu(?:ed|ation)\b|\(cont\.?\)")
+_TABLE_STORES_RE = re.compile(r"(?i)\b(?:the\s+)?[\w-]+\s+table\s+(?:stores|contains|holds|records|keeps|lists)\b")
+_SCHEMA_WORDS_RE = re.compile(r"(?i)\b(?:primary key|foreign key|varchar|data type|field name|not null|auto[_ ]increment)\b")
+
+
+def continues_previous_part(section):
+    """A continued part or a data-dictionary entry: it belongs to the part before it, not a part of the argument of its own."""
+    text = section["text"] or ""
+    return bool(_CONTINUED_RE.search(section["name"]) or _TABLE_STORES_RE.search(text[:400]) or len(_SCHEMA_WORDS_RE.findall(text[:1500])) >= 2)
 
 
 def has_figures(text):
@@ -167,7 +180,7 @@ def overall_from(values, power=None):
 
 
 PERFECT_SHOWN_BELOW = 99.0   # the highest overall score a paper with any lost point can get (scoring-2026-11-29.6)
-SCORING_VERSION = "scoring-2026-11-30.5"   # main parts only; every neighbour; stricter Minor review; p > 0.05 read as a link. Bump on every rule change.
+SCORING_VERSION = "scoring-2026-11-30.6"   # continued tables and data-dictionary entries join the part before them. Bump on every rule change.
 # History: scoring-2026-11-28 (statuses, rulebook, caps), scoring-2026-11-29 (review below 0.95, missing transition 0.5,
 # area = average of the neighbour rate and the far-apart rate), scoring-2026-11-29.2 (area = points / checks),
 # scoring-2026-11-29.3 (missing link = whole pair rated below 0.5, costs 0.5 in Context, Operational and Logical only),
@@ -186,7 +199,8 @@ SCORING_VERSION = "scoring-2026-11-30.5"   # main parts only; every neighbour; s
 # scoring-2026-11-30.4 (results reported with no Methodology, or with no Discussion or Conclusion, are Moderate; a heading joined to the
 # other column's text by a tab is found),
 # scoring-2026-11-30.5 (only main parts are compared: a part needs 15 words, any other part 40; every neighbour pair is rated; the AI
-# reports a real, quotable Minor difference even when the text flows (prompt 12); a result above p = 0.05 read as a link is Minor).
+# reports a real, quotable Minor difference even when the text flows (prompt 12); a result above p = 0.05 read as a link is Minor),
+# scoring-2026-11-30.6 (a continued table or a database table description is joined to the part before it, not compared on its own).
 GRADED = ("Critical", "Moderate", "Minor")
 
 # What each grade means. A grade is decided by what the AI can QUOTE from the paper, never by the model's rating band.
@@ -645,6 +659,11 @@ def comparable_sections_report(parsed_sections, section_order, section_roles):
                                                                 "of the argument to compare."})
         elif not is_prose(section["text"]):
             excluded.append({"name": section["name"], "reason": "Mostly table rows or diagram labels, which are not sentences that can be compared."})
+        elif compared and continues_previous_part(section):
+            # joined to the part it continues: its text is still read, but it is not compared as a part of its own
+            compared[-1] = {**compared[-1], "text": compared[-1]["text"] + "\n" + section["text"]}
+            excluded.append({"name": section["name"], "reason": f'Joined to "{compared[-1]["name"]}": it continues that part (a continued '
+                                                                "table or a database table description), so it is not compared on its own."})
         else:
             compared.append(section)
     return compared, excluded

@@ -714,3 +714,14 @@ Minor it does not confirm.
 **A result that is not significant, read as a relationship** (`apply_nonsignificant_claim_conflicts`, Minor, Numbers & data, at most
 2): "a weak negative correlation (r = -0.221, p = 0.448), suggesting that study strategies had a small inverse link". On about 160
 local files it finds exactly the 2 such sentences of one student paper, and none in the published papers.
+
+## 27. Continued tables and database table descriptions join their part (`scoring-2026-11-30.6`)
+
+A capstone's data dictionary ("RECOMMENDATION", "INCONSISTENCY cont'd": "The Recommendation table stores suggested improvements ...")
+and a continued table in the literature review ("Comparative Matrix Summary Cont'd") were read as parts of their own. Their headings
+gave them the Conclusion role, so the AI compared a database table with the Results and Findings, and flagged it.
+
+Now a part whose heading says it continues ("cont'd", "continued", "(cont.)") or whose text describes a database table ("The ...
+table stores", or column keys and types) is joined to the part before it (`continues_previous_part`): its text is still read, as
+part of the Database Design or the Related Studies, but it is not compared on its own. On the local test files only capstones with a
+data dictionary or a continued table change; no journal paper does.
