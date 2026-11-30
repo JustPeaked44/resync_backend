@@ -248,7 +248,8 @@ def test_full_v7_response_contract_and_legacy_deserialization(assembled_scan):
                                    "claim_support", "overall_coherence"}
     assert set(pair["culprit_sentences"]) == {"section_a", "section_b"}
     assert set(pair["explanation"]) == {"severity", "failed_dimension", "coherence_scores", "link_summary", "comparison", "highlighted_inconsistencies",
-                                        "recommendations", "reference_list", "bridges", "unverified", "severity_rule"}
+                                        "recommendations", "reference_list", "bridges", "unverified", "severity_rule",
+                                        "also_failed"}   # this sample paper reports results with no method at all (scoring-2026-11-30.4)
     assert set(pair["explanation"]["coherence_scores"]) == {"overall", "objectives", "methodology", "numeric", "claims"}
     assert set(pair["explanation"]["highlighted_inconsistencies"][0]) == {"section", "quote", "what", "why"}
     assert set(pair["explanation"]["recommendations"][0]) == {"section", "original_sentence", "issue", "recommended_revision", "category"}

@@ -212,7 +212,7 @@ class ManuscriptParserService:
             "section_roles", "auto_detected", "detection_confidence",
             "section_order".
         """
-        lines = text.splitlines()
+        lines = cls._split_column_headings(cls._unweave_columns(text.splitlines()))
         page_entry = re.compile(r'^\s*([^|]*[a-zA-Z][^|]*)\s*\|\s*(\d{1,3}|[ivxlcdm]+)\s*$', re.I)
         def page_number(line):
             match = page_entry.fullmatch(line)
@@ -302,6 +302,63 @@ class ManuscriptParserService:
         if source_records:
             cls._attach_preview(result, source_records)
         return result
+
+    # A numbered heading such as "3 Results", "2.1 Research design" or "5 Conclusion and recommendations".
+    NUMBERED_HEADING = re.compile(r"^\d{1,2}(?:\.\d{1,2}){0,3}\.?\s+[A-Z][A-Za-z ,&/()'\-]{2,70}$")
+
+    # A file is read as two columns joined by tabs when at least this share of its lines (and this many) hold text on both sides of a
+    # tab, at least 4 words each. Converted two-column journal papers: 28-39% (140 to 400 lines); other files at most 19%, or few lines.
+    WOVEN_SHARE = 0.25
+    WOVEN_MIN_LINES = 100
+
+    @classmethod
+    def _unweave_columns(cls, lines: List[str]) -> List[str]:
+        """A two-column PDF converted to Word (pdf24 and the like) keeps each printed line as "left column <tab> right column", so the
+        text reads across both columns, line by line, and a conclusion ends up under the other column's "Ethics statement". In a run
+        of such lines the left parts are one column and the right parts the other: they are put back as all the left parts, then all
+        the right parts. Only a file where many lines are joined this way is changed."""
+        both = lambda line: "\t" in line and all(len(side.split()) >= 4 for side in line.split("\t", 1))
+        filled = [line for line in lines if line.strip()]
+        woven = sum(both(line) for line in filled)
+        if woven < cls.WOVEN_MIN_LINES or woven < cls.WOVEN_SHARE * len(filled):
+            return lines
+        out, left, right = [], [], []
+        for line in lines + [""]:
+            if "\t" in line:
+                a, _, b = line.partition("\t")
+                if a.strip():
+                    left.append(a.rstrip())
+                if b.strip():
+                    right.append(b.strip())
+                continue
+            if left or right:
+                out.extend(left + right)
+                left, right = [], []
+            out.append(line)
+        return out[:-1]
+
+    @classmethod
+    def _split_column_headings(cls, lines: List[str]) -> List[str]:
+        """A two-column PDF converted to Word joins the two columns of a line with a tab, so a heading shares its line with text from
+        the other column ("3 Results \texamination (Table 4) accounted for ..."). It was never found as a heading, and a whole journal
+        paper was read as three parts. The heading is put on a line of its own; the other column's text stays next to it."""
+        out = []
+        for line in lines:
+            if "\t" not in line:
+                out.append(line)
+                continue
+            left, _, right = line.partition("\t")
+            left, right = left.strip(), right.strip()
+            heading = lambda side: bool(cls.NUMBERED_HEADING.match(side)) and len(side.split()) <= 9
+            if left and right and heading(left) and not heading(right):
+                out.extend([left, right])
+            elif left and right and heading(right) and not heading(left):
+                out.extend([left, right])
+            elif left and right and heading(left) and heading(right):
+                out.extend([left, right])
+            else:
+                out.append(line)
+        return out
 
     @staticmethod
     def _typed_contents(lines: List[str]) -> range:
@@ -439,6 +496,33 @@ class ManuscriptParserService:
         result["display_names"] = display_names
         result["section_blocks"] = blocks_by_section
 
+    ABSTRACT_MIN_WORDS = 100
+
+    @classmethod
+    def _unlabelled_abstract(cls, text, sections, order, roles, display_names):
+        """Many journals (Frontiers, for one) print the abstract with no "Abstract" heading, right before the "Keywords" line. It sat
+        in the front matter and was dropped, with the study's own summary claims in it (2026-11-30: "a graduate's score on the
+        teacher licensure exam has an impact on their success", in a correlational study). When no part has the abstract role, the
+        longest paragraph of at least ABSTRACT_MIN_WORDS words among the five lines before a Keywords line, in the first third of
+        the paper and in no section yet, becomes the Abstract."""
+        if "abstract" in roles.values():
+            return sections, order, roles, display_names
+        lines = text.splitlines()
+        keywords = next((i for i, line in enumerate(lines[: max(1, len(lines) // 3)])
+                         if re.match(r"(?i)^\s*key\s*-?\s*words?\b", line)), None)
+        if keywords is None:
+            return sections, order, roles, display_names
+        candidates = [line.strip() for line in lines[max(0, keywords - 5):keywords] if len(line.split()) >= cls.ABSTRACT_MIN_WORDS]
+        if not candidates:
+            return sections, order, roles, display_names
+        abstract = max(candidates, key=lambda line: len(line.split()))
+        if any(abstract[:200] in (body or "") for body in sections.values()) or "abstract" in sections:
+            return sections, order, roles, display_names
+        sections = {"abstract": abstract, **sections}
+        roles = {"abstract": "abstract", **roles}
+        display_names = {"abstract": "Abstract", **display_names}
+        return sections, ["abstract"] + list(order), roles, display_names
+
     # The labels a structured abstract uses (as in PLOS ONE, BMC, medical journals), by the order they come in.
     ABSTRACT_PART_ORDER = {
         "background": 0, "introduction": 0, "context": 0, "rationale": 0,
@@ -523,6 +607,8 @@ class ManuscriptParserService:
 
             order = detection.get("section_order", list(parsed_sections))
             display_names = detection.get("display_names", {})
+            parsed_sections, order, section_roles, display_names = cls._unlabelled_abstract(
+                text, parsed_sections, order, section_roles, display_names)
             parsed_sections, order, section_roles, display_names = cls._fold_structured_abstract(
                 parsed_sections, order, section_roles, display_names)
             return {
@@ -662,6 +748,7 @@ class ManuscriptParserService:
         detected_roles_in_order: List[str] = []
         current_section_key: Optional[str] = None
         references_key: Optional[str] = None
+        last_number: Optional[tuple] = None   # the last numbered heading taken, e.g. (2,) for "2 Methodology"
 
         # 1. Walk lines, classifying each as a heading (role-mapped) or body text
         table_neighbors = {"test case description", "expected result", "actual result", "pre-condition",
@@ -674,6 +761,15 @@ class ManuscriptParserService:
                         or (line.lower() == "recommendation" and
                             (re.match(r"table\s+\d", previous) or previous == "fk referenced table")))
             role = None if in_table else cls._detect_heading_role(line, prefix_re)
+            number = re.match(r"^(\d+(?:\.\d+)*)\s", line) if role else None
+            if number:
+                # "2 Methodology" then "1.2 Statement of the problem": numbering that goes back is a two-column page read out of
+                # order, so the lower heading is kept as text of the section that is open.
+                value = tuple(int(part) for part in number.group(1).split("."))
+                if last_number and value < last_number:
+                    role = None
+                else:
+                    last_number = value
             if role and references_key and role != "references":
                 # Appendix headings and tables after the reference list are not manuscript sections.
                 current_section_key = None
@@ -970,12 +1066,25 @@ class ManuscriptParserService:
 
         if cleaned in ROLE_MAPPING:
             return ROLE_MAPPING[cleaned]
+        # A numbered heading in sentence case, as journals write them ("5 Conclusion and recommendations"): the number and a section
+        # word at its start are enough, without capitals on every word.
+        if re.match(r"^\d{1,2}\.?\s+[A-Z]", line) and len(remainder.split()) <= 6:   # top level only: "2.3 Background ..." is a sub-part
+            starts = [(keyword, role) for keyword, role in ROLE_MAPPING.items()
+                      if re.match(re.escape(keyword) + r"(?![\w-])", cleaned)]
+            if starts:
+                return max(starts, key=lambda match: len(match[0]))[1]
         words = re.findall(r"[A-Za-z]+", remainder)
         if (len(words) < 2 or sum(word[0].isupper() for word in words) < 2
                 or sum(word[0].isupper() for word in words) < len(words) / 2):
             return None
+        # Not a heading, only a line of text that holds a heading word (2026-11-30, a two-column journal paper): a citation in brackets
+        # ("(TIMSS 2019 International Results in Mathematics and Science, 2019)"), a line cut mid-sentence ("Results-based Management
+        # System (RPMS) ratings for"), or the word inside a hyphenated term ("Results-based").
+        if (remainder.startswith("(") or re.search(r"\b(?:19|20)\d{2}\b", remainder)
+                or re.search(r"(?i)\b(?:for|of|the|and|in|to|with|on|by|a|an|or|as|at|from)$", remainder)):
+            return None
         matches = [(keyword, role) for keyword, role in ROLE_MAPPING.items()
-                   if re.search(r"(?<!\w)" + re.escape(keyword) + r"(?!\w)", cleaned)]
+                   if re.search(r"(?<!\w)" + re.escape(keyword) + r"(?![\w-])", cleaned)]   # "Analysis-Design Phase" yes, "Results-based" no
         return max(matches, key=lambda match: len(match[0]))[1] if matches else None
 
     @staticmethod

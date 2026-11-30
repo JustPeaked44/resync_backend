@@ -646,3 +646,39 @@ with results or a conclusion, are joined back into the Abstract when the paper t
 comes next). On 163 local test files only that paper is changed. Rescanned, its three false missing links are gone and a real mistake
 appears: the abstract reports **940** articles found, the Methods **935**, and then "making the total ... 930" (Critical, Evidence).
 
+
+## 25. Papers whose parts were hidden, and results with no method (`scoring-2026-11-30.4`)
+
+**What happened.** A Frontiers journal paper (Olvido et al. 2024) converted from PDF to Word scored **100 with nothing to fix**. The
+converter keeps each printed line as "left column, a tab, right column", so its headings were glued to the other column's text ("3
+Results <tab> examination (Table 4) accounted for ..."). Only 3 parts were found, 2 pairs were checked, and the AI had nothing to
+compare. The paper claims an effect from a correlational design, which a full reading finds.
+
+**How the paper is read now** (`services/parser.py`):
+
+- **Two columns joined by tabs** (`_unweave_columns`): when at least 25% of a file's lines, and at least 100 lines, hold 4+ words on
+  both sides of a tab, each run of such lines is put back as its left parts, then its right parts. Converted two-column papers: 28-39%
+  of lines; all other local files at most 19% or a handful of lines.
+- **A heading sharing its line** with the other column's text gets a line of its own (`_split_column_headings`).
+- **Numbered sentence-case headings** ("5 Conclusion and recommendations") are found when the line starts with a section word.
+- **Not a heading**: a citation in brackets ("(TIMSS 2019 International Results ...)"), a line cut mid-sentence ("... ratings for")
+  and a section word followed by a hyphen ("Results-based").
+- **Numbering that goes back** ("2 Methodology" then "1.2 Statement of the problem") is a page read out of order: the lower heading is
+  kept as text.
+- **An abstract with no heading** (the long paragraph just before "Keywords" in the front matter) becomes the Abstract.
+
+On 163 local files, 11 change, every one for the better (fake headings removed, or real Methods, Results, Discussion, Conclusion and
+Abstract found); no capstone changes. The teachers paper goes from 3 parts and 2 pairs to 7 parts and 19 pairs.
+
+**Results with no method** (`apply_missing_part_conflicts`, Moderate). A paper that reports Results but has no Methodology part
+**and** fewer than 3 method words in all of it (participants, respondents, sample, questionnaire, instrument, interview, procedure,
+research design, data were collected) cannot show how its results were obtained (Operational Alignment). Results with no Discussion
+or Conclusion **and** no concluding or recommending words in the last third of the paper never answer the objectives (Context
+Alignment). The content test keeps a PDF whose headings were not found from losing points for parts it has; a proposal (no results
+yet) is never flagged.
+
+**The design check** also reads a design sentence outside the Methodology when no Methodology part was found ("The
+descriptive-correlational design has been used ..."), never in the Introduction, where other studies are described.
+
+Rescanned, the teachers paper scores **84**: Logical Support 85 for the abstract's "a graduate's score on the teacher licensure exam has
+an impact on their success" in a correlational study (Moderate, capped at 84).

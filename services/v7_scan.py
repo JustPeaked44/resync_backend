@@ -160,7 +160,7 @@ def overall_from(values, power=None):
 
 
 PERFECT_SHOWN_BELOW = 99.0   # the highest overall score a paper with any lost point can get (scoring-2026-11-29.6)
-SCORING_VERSION = "scoring-2026-11-30.3"   # a missing link costs 3 points in Logical Support (at most 3 charged). Bump on every rule change.
+SCORING_VERSION = "scoring-2026-11-30.4"   # results with no Methodology or no Conclusion are Moderate. Bump on every rule change.
 # History: scoring-2026-11-28 (statuses, rulebook, caps), scoring-2026-11-29 (review below 0.95, missing transition 0.5,
 # area = average of the neighbour rate and the far-apart rate), scoring-2026-11-29.2 (area = points / checks),
 # scoring-2026-11-29.3 (missing link = whole pair rated below 0.5, costs 0.5 in Context, Operational and Logical only),
@@ -175,7 +175,9 @@ SCORING_VERSION = "scoring-2026-11-30.3"   # a missing link costs 3 points in Lo
 # scoring-2026-11-30.2 (an objective the paper never answers is Moderate; an AI finding is charged to the area the AI named; a finding
 # the second review misses is lowered one grade instead of dropped; a near-exact quote stands),
 # scoring-2026-11-30.3 (a missing link costs Logical Support 3 points, at most 3 charged; never after a standalone abstract; a
-# structured abstract's Background / Methods / Results / Conclusion stay in the abstract).
+# structured abstract's Background / Methods / Results / Conclusion stay in the abstract),
+# scoring-2026-11-30.4 (results reported with no Methodology, or with no Discussion or Conclusion, are Moderate; a heading joined to the
+# other column's text by a tab is found).
 GRADED = ("Critical", "Moderate", "Minor")
 
 # What each grade means. A grade is decided by what the AI can QUOTE from the paper, never by the model's rating band.
@@ -1167,6 +1169,17 @@ def causal_claims(sections, roles):
     methods = [(index, s) for index, s in enumerate(sections) if (roles.get(s["name"]) or s.get("role")) == "methodology"]
     method = next(((index, sentence.strip()) for index, s in methods for line in s["text"].splitlines()
                    for sentence in _SENTENCE_RE.split(line) if _CORRELATIONAL_RE.search(sentence)), None)
+    if method is None and not methods:
+        # No Methodology part was found (a heading merged into other text): a sentence anywhere that gives this study's own design
+        # ("This study used a descriptive-correlational design"), never one about other work, stands in for it.
+        method = next(((index, sentence.strip()) for index, s in enumerate(sections)
+                       if (roles.get(s["name"]) or s.get("role")) not in ("references", "introduction", "literature")
+                       for line in s["text"].replace("\t", "\n").splitlines() for sentence in _SENTENCE_RE.split(line)
+                       if _CORRELATIONAL_RE.search(sentence) and re.search(r"(?i)\bdesign\b", sentence)
+                       and not _OTHER_WORK_RE.search(sentence) and not _NEGATED_RE.search(sentence)),
+                      None)
+        if method is not None:
+            methods = [(method[0], sections[method[0]])]
     if method is None or any(_CAUSAL_DESIGN_RE.search(s["text"]) for _, s in methods):
         return None
     claims = []
@@ -1328,6 +1341,61 @@ def apply_objective_conflicts(flow, sections, roles, general):
             "category": "objectives",
             "source": "Objective trace: each objective is looked for in the Results, Discussion and Conclusion (fixed rule)"})
         charge_dimension(explanation, "objectives_alignment", "Moderate")
+        pair["explanation"] = explanation
+
+
+HEADING_HINT = (" If your paper has this part, put its heading on a line of its own: a two-column PDF converted to Word often joins a "
+                "heading to the text of the other column, and the part is then not found.")
+
+
+# What a part that says how a study was done is made of. A paper with results but fewer than MIN_METHOD_WORDS of these anywhere has
+# no account of its method, whatever its headings; one with more has a Methodology the headings did not show (a PDF read badly).
+_METHOD_WORDS_RE = re.compile(r"\b(?:participants?|respondents?|sampl(?:e|ed|es|ing)|questionnaires?|instruments?|interviews?|"
+                              r"procedures?|research design|study design|data (?:were|was) (?:collected|gathered|analy[sz]ed))\b", re.IGNORECASE)
+MIN_METHOD_WORDS = 3
+_CONCLUDING_RE = re.compile(r"\b(?:conclu\w+|in summary|to summari[sz]e|recommend\w*|implications?)\b", re.IGNORECASE)
+
+
+def apply_missing_part_conflicts(flow, sections, roles):
+    """A paper that reports results must say how they were obtained and what they answer (scoring-2026-11-30.4). Adds a Moderate
+    finding when Results are reported but no Methodology part was found AND the paper hardly says how the study was done (fewer than
+    MIN_METHOD_WORDS method words in all of it: Operational Alignment), or when Results are reported, no Discussion or Conclusion was
+    found AND the last third of the paper never concludes or recommends (Context Alignment: the objectives are never answered). The
+    content test keeps a badly read PDF, whose headings were not found, from losing points for parts it has. A proposal (Chapters 1
+    to 3, no results yet) is never flagged. Before, a journal paper whose headings were merged into other text was read as three parts,
+    checked on two pairs, and scored 100."""
+    roles = roles or {}
+    role_of = [roles.get(section["name"]) for section in sections]
+    results = [i for i, role in enumerate(role_of) if role == "results"]
+    if not results:
+        return
+    problems = []
+    text = "\n".join(section["text"] or "" for section in sections)
+    if "methodology" not in role_of and len(_METHOD_WORDS_RE.findall(text)) < MIN_METHOD_WORDS:
+        first = results[0]
+        problems.append((first, "methodology", "methodology_fit", "No Methodology section was found",
+                         f'The paper reports results ("{sections[first]["name"]}") but no part says how the study was done, so the '
+                         "results cannot be traced to a design, participants or instrument.",
+                         "Add a Methodology section (design, participants, instrument, procedure, analysis) before the Results.",
+                         "start"))
+    if not {"discussion", "conclusion"} & set(role_of) and not _CONCLUDING_RE.search(text[len(text) * 2 // 3:]):
+        last = results[-1]
+        problems.append((last, "objectives", "objectives_alignment", "No Discussion or Conclusion was found",
+                         "The paper reports results but no part discusses them or concludes, so its objectives are never answered.",
+                         "Add a Conclusion that answers each objective from the results.", "end"))
+    for index, category, dimension, what, why, fix, placement in problems:
+        quote = anchor_sentence(sections[index]["text"], placement)
+        pair = _pair_with(flow, index)
+        if pair is None or not quote or quote not in (sections[index]["text"] or ""):
+            continue
+        explanation = pair["explanation"] or _empty_explanation()
+        explanation["highlighted_inconsistencies"].append({"section": sections[index]["name"], "quote": quote, "what": what,
+                                                           "why": why + HEADING_HINT, "source": "missing part"})
+        explanation["recommendations"].append({
+            "section": sections[index]["name"], "original_sentence": quote, "kind": "note", "recommended_revision": fix,
+            "issue": why, "action": fix, "category": category,
+            "source": "Paper structure: a paper that reports results needs a Methodology and a Conclusion (fixed rule)"})
+        charge_dimension(explanation, dimension, "Moderate")
         pair["explanation"] = explanation
 
 
@@ -1588,6 +1656,7 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None):
         apply_significance_conflicts(flow, sections)      # "significantly correlated ... (p = 0.088)": inside one section
         from services.v7_explain import PAPER_OBJECTIVE
         apply_objective_conflicts(flow, sections, roles, PAPER_OBJECTIVE.get())   # an objective the paper never answers
+        apply_missing_part_conflicts(flow, sections, roles)   # results reported with no Methodology, or never concluded
         # Always run (one request): without it a pair rated very low that the AI cleared is scored from its rating alone and shows as
         # "estimated" (2026-11-29: skipped over budget, one pair lost about 0.7 of a point in three areas).
         await apply_subject_check(flow, sections)
