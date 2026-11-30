@@ -54,3 +54,29 @@ def test_a_continued_table_or_a_database_table_description_joins_the_part_before
     assert [section["name"] for section in kept] == ["database design", "findings"]
     assert "The Recommendation table stores" in kept[0]["text"] and "Table 2.2 continues" in kept[1]["text"]
     assert {item["name"] for item in excluded if item["reason"].startswith("Joined")} == {"recommendation", "comparative matrix summary cont'd"}
+
+
+def test_no_missing_link_where_two_parts_meet_in_a_list_a_table_or_a_caption():
+    """2026-11-30: linking sentences were suggested after "The Payment Transaction table stores ..." and after "4. Scroll to read the
+    rest of the manuscript.", where no reader needs one."""
+    prose = "This section explains how the system was planned and why each part of it was chosen for the study. "
+    assert v7_scan.structured_edge(prose + "\nThe NOTIFICATION table stores the in-app notifications sent to users.", prose)
+    assert v7_scan.structured_edge(prose + "\n4. Scroll to read the rest of the manuscript.", "1. The tag shows which two sections.")
+    assert v7_scan.structured_edge(prose + "\nFigure 5 illustrates the use case diagram of the system.", prose)
+    assert not v7_scan.structured_edge(prose, prose)
+    sections = [{"name": "Database Design", "text": (prose * 4) + "\nThe NOTIFICATION table stores the in-app notifications sent to users."},
+                {"name": "Network Design", "text": prose * 4}]
+    raw = [{"index_a": 0, "index_b": 1, "scores": {"pair_weight": 1, "overall_coherence": 0.3, "objectives_alignment": 0.3,
+                                                   "methodology_fit": 0.3, "numeric_consistency": 0.3, "claim_support": 0.3}}]
+    pair = v7_scan.assemble_flow(sections, raw)[0]
+    assert pair["structured_edge"] and not v7_scan.link_expected(pair) and not v7_scan.weak_link(pair)
+
+
+def test_advice_that_only_rewrites_a_table_description_or_a_figure_introduction_is_dropped():
+    assert v7_scan.senseless_recommendation({"original_sentence": "The Payment Transaction table stores credit purchase records."})
+    assert v7_scan.senseless_recommendation({"original_sentence": "The following figures presented here show the user interface."})
+    assert not v7_scan.senseless_recommendation({"original_sentence": "The study surveyed 120 students from two schools in Cebu."})
+
+
+def test_the_ai_is_told_that_tables_figures_and_lists_are_supporting_context():
+    assert "12. Relevance of tables, figures and other structured content (every kind of manuscript" in v7_explain.STRICT_RULES

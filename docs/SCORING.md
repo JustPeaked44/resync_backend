@@ -725,3 +725,18 @@ Now a part whose heading says it continues ("cont'd", "continued", "(cont.)") or
 table stores", or column keys and types) is joined to the part before it (`continues_previous_part`): its text is still read, as
 part of the Database Design or the Related Studies, but it is not compared on its own. On the local test files only capstones with a
 data dictionary or a continued table change; no journal paper does.
+
+## 28. Tables, figures and lists are supporting context (`scoring-2026-11-30.7`, prompt 13)
+
+Linking sentences were suggested after a data-dictionary entry ("The Payment Transaction table stores credit purchase records ...")
+and after a user guide's list ("4. Scroll to read the rest of the manuscript." then "1. The tag shows which two sections ..."). No
+reader needs a sentence there. For every kind of manuscript (research papers, theses, capstone and system documents):
+
+- **No missing link where two parts meet in structured content** (`structured_edge`): when the first part ends, or the next begins,
+  with a list item, a table row, a caption, a database table description or a sentence introducing a figure or table, the pair is
+  not a missing link and no linking sentence is asked for. On the local test files this is 135 of 874 neighbour boundaries.
+- **Advice that only rewrites a table description or a figure introduction is dropped** (`senseless_recommendation`).
+- **The AI is told** (rule 12) to treat captions, labels, table and figure titles, the sentences that introduce or describe a table,
+  figure, diagram, screen or data dictionary, step-by-step instructions and list items as supporting context; to report them only
+  when they take part in a real contradiction (for example a table description with a different sample size from the Methodology);
+  and to leave out stylistic, formatting or trivial observations.

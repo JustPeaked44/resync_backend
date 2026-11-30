@@ -180,7 +180,7 @@ def overall_from(values, power=None):
 
 
 PERFECT_SHOWN_BELOW = 99.0   # the highest overall score a paper with any lost point can get (scoring-2026-11-29.6)
-SCORING_VERSION = "scoring-2026-11-30.6"   # continued tables and data-dictionary entries join the part before them. Bump on every rule change.
+SCORING_VERSION = "scoring-2026-11-30.7"   # no missing link at a list, table or caption; tables and figures never a finding on their own. Bump on every rule change.
 # History: scoring-2026-11-28 (statuses, rulebook, caps), scoring-2026-11-29 (review below 0.95, missing transition 0.5,
 # area = average of the neighbour rate and the far-apart rate), scoring-2026-11-29.2 (area = points / checks),
 # scoring-2026-11-29.3 (missing link = whole pair rated below 0.5, costs 0.5 in Context, Operational and Logical only),
@@ -200,7 +200,9 @@ SCORING_VERSION = "scoring-2026-11-30.6"   # continued tables and data-dictionar
 # other column's text by a tab is found),
 # scoring-2026-11-30.5 (only main parts are compared: a part needs 15 words, any other part 40; every neighbour pair is rated; the AI
 # reports a real, quotable Minor difference even when the text flows (prompt 12); a result above p = 0.05 read as a link is Minor),
-# scoring-2026-11-30.6 (a continued table or a database table description is joined to the part before it, not compared on its own).
+# scoring-2026-11-30.6 (a continued table or a database table description is joined to the part before it, not compared on its own),
+# scoring-2026-11-30.7 (no missing link where two parts meet in a list, a table, a caption or a table description; advice that only
+# rewrites a table description or a figure introduction is dropped; the AI is told tables and figures are supporting context, prompt 13).
 GRADED = ("Critical", "Moderate", "Minor")
 
 # What each grade means. A grade is decided by what the AI can QUOTE from the paper, never by the model's rating band.
@@ -597,6 +599,10 @@ def senseless_recommendation(item):
     if sentence and (" | " in sentence or _CITATION_LINE.search(sentence) or _CAPTION.match(sentence) or _CONTENTS_LINE.search(sentence)
                      or sentence.startswith(("\u25cf", "\u2022", "\u25aa"))):
         return True
+    # A database table description or a sentence that only introduces a figure or table is supporting text, not the argument
+    # (scoring-2026-11-30.7): rewriting it fixes nothing about whether the parts agree.
+    if sentence and (_TABLE_STORES_RE.search(sentence) or _FIGURE_LINE.match(sentence)):
+        return True
     return bool(_ASKS_FOR_EXTRA.search(item.get("issue") or "")) and not sentence
 
 
@@ -814,6 +820,7 @@ def assemble_flow(sections, ml_pairs):
             "pair_score": sum(scores[key] for key in pair_dimensions) / len(pair_dimensions) if scores else None,
             "numeric_applicable": applicable,
             "figures_in_sections": figures or applicable,
+            "structured_edge": index_b == index_a + 1 and structured_edge(sections[index_a]["text"], sections[index_b]["text"]),
             "words_a": len((sections[index_a]["text"] or "").split()),
             "words_b": len((sections[index_b]["text"] or "").split()),
             "scores": {key: scores[key] if scores else None for key in SCORE_KEYS},
@@ -1838,10 +1845,33 @@ def enough_text_for_link(pair):
 STANDALONE_PART = re.compile(r"(?i)^\s*(abstract|executive summary)(\s*\(\d+\))?\s*$")
 
 
+# A line that is not running prose: a numbered or bulleted list item ("4. Scroll to read the rest of the manuscript."), a table row, a
+# caption, a database table description ("The Payment Transaction table stores ..."), or a line that introduces a figure or table.
+_LIST_ITEM_LINE = re.compile(r"^\s*(?:\(?\d{1,2}[.)]|[a-z][.)]|[\u25cf\u2022\u25aa\u25e6\u2013*-])\s+\S")
+_FIGURE_LINE = re.compile(r"(?i)^\s*(?:(?:table|figure|fig\.|chart|diagram|illustration|plate|screen)\s*\d+|the\s+(?:following\s+)?(?:figures?|tables?|"
+                          r"diagrams?|screens?|illustrations?)\b[^.]{0,60}\b(?:shows?|presents?|illustrates?|depicts?|displays?|lists?))")
+
+
+def structured_line(line):
+    line = (line or "").strip()
+    return bool(line) and bool(_LIST_ITEM_LINE.match(line) or " | " in line or _FIGURE_LINE.match(line) or _TABLE_STORES_RE.search(line)
+                               or len(_SCHEMA_WORDS_RE.findall(line)) >= 1)
+
+
+def structured_edge(text_a, text_b):
+    """True when the first part ends, or the second begins, with a list, a table, a caption or a table description: a linking
+    sentence there would connect a list or a table to the next part, which helps no reader (2026-11-30: a sentence was suggested after
+    "The Payment Transaction table stores ..." and after "4. Scroll to read the rest of the manuscript.")."""
+    last = next((line for line in reversed((text_a or "").splitlines()) if line.strip()), "")
+    first = next((line for line in (text_b or "").splitlines() if line.strip()), "")
+    return structured_line(last) or structured_line(first)
+
+
 def link_expected(pair):
-    """A missing link can be judged: both parts are long enough and neither is a standalone abstract."""
+    """A missing link can be judged: both parts are long enough, neither is a standalone abstract, and the two parts meet in running
+    prose, not in a list, a table, a caption or a table description (scoring-2026-11-30.7)."""
     return (enough_text_for_link(pair) and not STANDALONE_PART.match(pair.get("section_a") or "")
-            and not STANDALONE_PART.match(pair.get("section_b") or ""))
+            and not STANDALONE_PART.match(pair.get("section_b") or "") and not pair.get("structured_edge"))
 
 
 CAPTION = re.compile(r"^(table|figure|fig\.|chart|graph|appendix|source|note)\s*[\dIVXivx:.]", re.IGNORECASE)
