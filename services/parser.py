@@ -132,6 +132,9 @@ ROLE_MAPPING: dict = {
     "summary":                           "conclusion",
     "recommendation":                    "conclusion",
     "recommendations":                   "conclusion",
+    "concluding remarks":                "conclusion",
+    "final remarks":                     "conclusion",
+    "closing remarks":                   "conclusion",
 
     # references
     "references":                        "references",
@@ -161,6 +164,50 @@ ROLE_MAPPING: dict = {
     "review of literature":              "literature",
     "literature review":                 "literature",
 }
+
+# Other words papers use for the parts that must agree (the objective or purpose, methodology, results, discussion and
+# conclusion), across quantitative, qualitative, developmental (capstone), experimental and review papers. A heading counts
+# only when it is the whole heading, and only when the paper has no section of that part under the usual words above, so a
+# paper that is already read well keeps its sections.
+_OTHER_WORDS = {
+    "objectives": (
+        "general objective", "general objectives", "specific objective", "specific objectives", "research objective",
+        "research objectives", "study objectives", "project objectives", "statement of objectives", "study aim", "study aims",
+        "research aim", "research aims", "aim of the study", "aims of the study", "aim of the research", "purpose of the study",
+        "purpose of the research", "research problem", "research problems", "statement of the research problem",
+        "research question", "guide questions", "guiding questions", "central question", "central questions", "hypothesis",
+        "hypotheses", "research hypothesis", "research hypotheses", "null hypothesis", "null hypotheses",
+        "statement of the hypothesis"),
+    "methodology": (
+        "participants", "respondents", "research participants", "research respondents", "participants of the study",
+        "respondents of the study", "informants", "key informants", "subjects of the study", "sampling", "sampling technique",
+        "sampling techniques", "sampling procedure", "sample and sampling technique", "research instrument",
+        "research instruments", "instrumentation", "instruments", "measures", "data collection", "data collection procedure",
+        "data collection procedures", "data gathering", "data gathering procedure", "data gathering procedures",
+        "treatment of data", "statistical treatment", "statistical treatment of data", "statistical analysis", "research locale",
+        "research environment", "research setting", "locale of the study", "experimental setup", "experimental set-up",
+        "system development life cycle", "software development methodology", "development model", "search strategy",
+        "eligibility criteria", "inclusion and exclusion criteria"),
+    "results": (
+        "analysis of data", "analysis and findings", "presentation of data", "themes", "emergent themes", "themes and subthemes",
+        "outcomes", "testing results", "system testing results", "evaluation results"),
+    "discussion": ("implications", "implications of the study", "practical implications", "analysis and discussion"),
+    "conclusion": ("summary of the study",),
+}
+OTHER_WORDING: dict = {phrase: role for role, phrases in _OTHER_WORDS.items() for phrase in phrases}
+# Headings that say how the data will be analysed hold the words "data analysis", which alone names the results.
+METHOD_NOT_RESULTS = frozenset(("data analysis procedure", "data analysis procedures"))
+KNOWN_ROLES = frozenset(ROLE_MAPPING.values())
+_HEADING_NUMBERING = re.compile(r"(?i)^(?:chapter\s+(?:[ivxlcdm]+|\d+)\b[\s:.\-\u2013\u2014]*|section\s+[\d.]+\s*|\d+(?:\.\d+)*[.)]?\s+|(?:[ivxlc]+|[a-z])[.)]\s+)")
+PROSE_AFTER_HEADING_WORDS = 6   # what follows a heading is writing, not another table cell
+
+
+def _heading_phrase(line: str) -> str:
+    """A heading without its numbering, "(2)" suffix or end punctuation, lower case, with "&" as "and"."""
+    text = _HEADING_NUMBERING.sub("", (line or "").strip())
+    text = re.sub(r"\s*\(\d+\)$", "", text).replace("&", " and ")
+    return " ".join(text.lower().split()).strip(" .:-\u2013\u2014")
+
 
 class ManuscriptParserService:
     """
@@ -299,6 +346,7 @@ class ManuscriptParserService:
             break
         text = "\n".join(cls._without_diagram_text([line for i, line in enumerate(lines) if i not in skip]))
         result = cls._parse_manuscript_sections(text, template_toc, bool(skip))
+        cls._read_other_wording(result)
         if source_records:
             cls._attach_preview(result, source_records)
         return result
@@ -750,6 +798,9 @@ class ManuscriptParserService:
         references_key: Optional[str] = None
         last_number: Optional[tuple] = None   # the last numbered heading taken, e.g. (2,) for "2 Methodology"
 
+        # The parts no usual heading names: for these, other wording is accepted too (OTHER_WORDING).
+        wanted = set(_OTHER_WORDS) - {cls._detect_heading_role(line, prefix_re) for line in lines}
+
         # 1. Walk lines, classifying each as a heading (role-mapped) or body text
         table_neighbors = {"test case description", "expected result", "actual result", "pre-condition",
                            "remarks", "critical", "number", "table name", "fk referenced table"}
@@ -760,7 +811,8 @@ class ManuscriptParserService:
                          and (previous in table_neighbors or following in table_neighbors))
                         or (line.lower() == "recommendation" and
                             (re.match(r"table\s+\d", previous) or previous == "fk referenced table")))
-            role = None if in_table else cls._detect_heading_role(line, prefix_re)
+            role = None if in_table else (cls._detect_heading_role(line, prefix_re) or cls._other_wording_role(
+                line, lines[index + 1] if index + 1 < len(lines) else "", wanted))
             number = re.match(r"^(\d+(?:\.\d+)*)\s", line) if role else None
             if number:
                 # "2 Methodology" then "1.2 Statement of the problem": numbering that goes back is a two-column page read out of
@@ -1022,6 +1074,31 @@ class ManuscriptParserService:
             sections["references"] = "\n".join(references)
             roles["references"] = "references"
         return {"sections": sections, "confidence": 0.2, "detected_headings": [], "section_roles": roles, "section_order": list(sections)}
+
+    @staticmethod
+    def _other_wording_role(line: str, next_line: str, wanted) -> Optional[str]:
+        """The part a line names in other wording, when the line is that heading alone with writing under it."""
+        if (not wanted or len(line) >= 80 or line.rstrip().endswith((".", ",", ";")) or "|" in line
+                or re.search(r"(?:\t|\s{2,})\d{1,3}$", line) or not re.match(r"[A-Z0-9]", line)
+                or len(next_line.split()) < PROSE_AFTER_HEADING_WORDS):
+            return None
+        role = OTHER_WORDING.get(_heading_phrase(line))
+        return role if role in wanted else None
+
+    @staticmethod
+    def _read_other_wording(result: Dict[str, Any]) -> None:
+        """For a paper split by the shape of its headings, or by a template: a section named in other wording takes that part
+        when no section has it yet."""
+        roles = result.get("section_roles")
+        if roles is None:
+            return
+        present = set(roles.values())
+        for name in result.get("parsed_sections", {}):
+            if roles.get(name) == "results" and _heading_phrase(name) in METHOD_NOT_RESULTS:
+                roles[name] = "methodology"
+            role = OTHER_WORDING.get(_heading_phrase(name))
+            if role and role not in present and (roles.get(name) == "body" or roles.get(name) not in KNOWN_ROLES | {"body"}):
+                roles[name] = role
 
     @classmethod
     def _detect_heading_role(cls, line: str, prefix_re: "re.Pattern") -> Optional[str]:

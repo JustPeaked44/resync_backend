@@ -183,7 +183,7 @@ def whole_percent(value):
     exact = round(value, 6)   # 94.99999999 is float noise
     whole = float(math.floor(exact + 0.5))
     return min(whole, PERFECT_SHOWN_BELOW) if whole >= 100 and exact < 100 else whole
-SCORING_VERSION = "scoring-2026-12-02.2"   # no score caps: overall = average of the areas; every lost point has a card. Bump on every rule change.
+SCORING_VERSION = "scoring-2026-12-02.3"   # more heading words are read for the parts that must agree. Bump on every rule change.
 # History: scoring-2026-11-28 (statuses, rulebook, caps), scoring-2026-11-29 (review below 0.95, missing transition 0.5,
 # area = average of the neighbour rate and the far-apart rate), scoring-2026-11-29.2 (area = points / checks),
 # scoring-2026-11-29.3 (missing link = whole pair rated below 0.5, costs 0.5 in Context, Operational and Logical only),
@@ -210,7 +210,9 @@ SCORING_VERSION = "scoring-2026-12-02.2"   # no score caps: overall = average of
 # sentence; now data-dictionary entries, figure and diagram descriptions and bare captions are taken out of the text that is read,
 # a line with research figures is always kept, and every neighbour pair is checked on what is left),
 # scoring-2026-11-30.9 (no missing link is asked of a part that describes a design artefact by its heading: user interface, use case,
-# ERD, data dictionary, database or network design, architecture, flowcharts; the pair is still reviewed for contradictions).
+# ERD, data dictionary, database or network design, architecture, flowcharts; the pair is still reviewed for contradictions),
+# scoring-2026-12-02.3 (other wording is read for the objective or purpose, methodology, results, discussion and conclusion when
+# the paper has no usual heading for that part, so those parts are paired too; services/parser.OTHER_WORDING).
 GRADED = ("Critical", "Moderate", "Minor")
 
 # What each grade means. A grade is decided by what the AI can QUOTE from the paper, never by the model's rating band.

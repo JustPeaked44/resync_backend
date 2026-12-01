@@ -1,6 +1,8 @@
 # How Resync scores a manuscript
 
-Scoring version: `scoring-2026-11-30.2` (stored in every report as `scoring.scoring_version`, and shown in the score explanation and in the PDF).
+Scoring version: `scoring-2026-12-02.3` (stored in every report as `scoring.scoring_version`, and shown in the score explanation and in the PDF).
+
+The newest rules are in the last sections (32 onward); where an earlier section disagrees with them, the newest one applies.
 
 A report keeps the rules it was scored with. A report made with older rules says so ("Newer rules exist: scan again to use them"), so its numbers are never mistaken for the current rules. Bump `SCORING_VERSION` in `services/v7_scan.py` and `CURRENT_SCORING_VERSION` in the frontend (`src/screens/results/traceability.ts`) together on every rule change.
 
@@ -864,3 +866,29 @@ area. Reports made before this version still show the cap they were scored with.
    there are no cards). It is now listed under "could not be fully checked by the AI".
 
 So in To fix every pair that lost points is a card (a quoted problem, a weak link) or a not-fully-checked entry.
+
+## 35. More heading words for the parts that must agree (`scoring-2026-12-02.3`)
+
+The objective or purpose is compared with the methodology, results, discussion and conclusion (the Cross-Section Pairs). Those
+pairs exist only when the parser knows which part each section is, and many headings used by other kinds of research were not
+known ("General Objective", "Hypotheses", "Respondents", "Key Informants", "Emergent Themes", "Concluding Remarks").
+
+- `services/parser.OTHER_WORDING` lists other wording for the five parts, across quantitative, qualitative, developmental
+  (capstone), experimental and review papers.
+- Such a heading counts only when it is the **whole** heading, has writing under it, and the paper has **no section of that part
+  under the usual words**. A paper that was already read well keeps its sections, pairs and score; text under an extra
+  sub-heading is still read as part of the section above it.
+- "Concluding Remarks", "Final Remarks" and "Closing Remarks" are always the conclusion. "Data Analysis Procedure" is part of the
+  methodology, not the results.
+- Checked on 120 manuscripts on 2 December 2026: none changed its sections, roles or far-apart pairs.
+
+The report no longer lists "Objective Pairs" apart: they are shown in Cross-Section Pairs, objective first. Nothing about how
+they are scored changed.
+
+## Template uploads (not part of the score)
+
+A template may be at most 5 MB and is refused when it is a written paper: 2 or more paragraphs of 40 or more words that make up
+at least 20% of its words. It must still have Methodology and two other research headings. The web app checks this itself
+(`src/lib/templateCheck.ts`); other apps ask `POST /api/templates/check` (`services/template_check.py`). Scan requests carry only
+the template's headings, so an app that does not call the check is not protected by it.
+

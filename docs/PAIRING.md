@@ -45,6 +45,11 @@ The code is in `services/pairing.py`, `services/v7_scan.py` (`comparable_section
 | results ↔ conclusion | The conclusion only claims what the results show. |
 | discussion ↔ conclusion | The conclusion agrees with how the discussion interpreted the results. |
 
+**How a section gets its role.** From its heading (`services/parser.ROLE_MAPPING`). When a paper has no section for the
+objective or purpose, methodology, results, discussion or conclusion under those usual words, other wording is accepted for that
+part (`services/parser.OTHER_WORDING`, for example Hypotheses, Respondents or Emergent Themes), as long as it is the whole heading.
+A paper whose objective is stated only in a sentence still gets it by its wording (`services/objectives.py`).
+
 The last two rows were added on 2026-11-28. The model worker on Modal does not know them yet, so the API asks the worker to rate those pairs itself (`main._apply_pair_overrides`, `pairing.API_CROSS_ROLE_PAIRS`). No Modal redeploy is needed. When results and conclusion (or discussion and conclusion) sit next to each other, they are already a neighbouring pair.
 
 3. **When no role is recognised** (for example a paper split into equal parts), every pair is compared.
