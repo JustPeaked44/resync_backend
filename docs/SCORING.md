@@ -772,3 +772,15 @@ one bare caption title in a journal paper; no results sentence of any journal pa
 Tests: `tests/test_relevance_filtering.py` covers the ten cases of the review (caption, illustration description, data dictionary,
 prose next to a technical part, a real objectives-conclusion contradiction, a methodology mismatch, a numeric disagreement, a pair mixing
 prose and captions, insufficient evidence, one problem charged once) and that a results sentence about a table is never filtered.
+
+## 30. No missing link asked of a design-description part (`scoring-2026-11-30.9`)
+
+A linking sentence was suggested between Analysis-Design Phase (a use case diagram walked through) and User Interface Design (its
+screens described one by one): "These system requirements and architectural diagrams directly shape the visual layout ...". Such parts
+describe an illustration, so a sentence joining them helps no reader. A part whose heading names a design artefact (`DESIGN_PART`:
+user interface, storyboard, wireframe, use case, data flow diagram, ERD, data dictionary, database or network design, system
+architecture, functional decomposition, flowchart, context diagram, site map) is not asked for a missing link; the pair is still
+reviewed for contradictions. On the local test files only capstone design subsections are affected; no journal paper is.
+
+The report also changed: the "What we checked" tab is called "Pairings", and a missing-link card with no suggested sentence has "Show
+me the end of ..." and "Show me the start of ..." buttons.

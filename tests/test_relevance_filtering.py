@@ -102,9 +102,9 @@ def test_a_relevant_numeric_disagreement_is_still_detected():
 
 # 8. a pair mixing prose and captions is judged on its prose
 def test_a_pair_with_prose_and_captions_is_still_checked_for_a_missing_link():
-    raw = {"Database Design": (PROSE * 3) + "\nThe NOTIFICATION table stores the in-app notifications sent to users.",
-           "Network Design": "Figure 50 shows the network diagram of the system.\n" + (PROSE * 3)}
-    kept, _ = comparable_sections_report(raw, list(raw), {"Database Design": "methodology", "Network Design": "methodology"})
+    raw = {"Results": (PROSE * 3) + "\nThe NOTIFICATION table stores the in-app notifications sent to users.",
+           "Discussion": "Figure 5 shows the bar chart of the responses.\n" + (PROSE * 3)}
+    kept, _ = comparable_sections_report(raw, list(raw), {"Results": "results", "Discussion": "discussion"})
     pair = flow_of(kept, rating=0.3)[0]
     pair.update(explanation={"severity": "None", "highlighted_inconsistencies": [], "recommendations": [], "bridges": []}, severity="None")
     assert link_expected(pair)                                    # the check is not skipped because of the table description
@@ -152,3 +152,23 @@ def test_a_data_dictionary_line_without_a_full_stop_is_filtered_only_at_the_end_
     # a PDF line cut mid-sentence, with its sentence going on below, is kept
     cut = "The following table lists the mean scores of the"
     assert cut in clean_analysis_text([{"name": "Results", "text": cut + "\nrespondents on every indicator of the study.\n" + PROSE}])[0]["text"]
+
+
+def test_no_missing_link_is_asked_of_a_part_that_describes_screens_or_diagrams():
+    """2026-12-01: a linking sentence was suggested between Analysis-Design Phase (a use case diagram walked through) and User Interface
+    Design (its screens described one by one). The pair is still reviewed for contradictions; only the missing link is not asked for."""
+    sections = [{"name": "Analysis-Design Phase", "text": PROSE * 3}, {"name": "User Interface Design", "text": PROSE * 3},
+                {"name": "Related Literature", "text": PROSE * 3}, {"name": "Related Studies", "text": PROSE * 3}]
+    design, _, research = flow_of(sections, rating=0.3)
+    assert not link_expected(design) and not v7_scan.weak_link(design)
+    assert link_expected(research)                                # a gap between two research parts is still a missing link
+    for pair in (design, research):
+        pair.update(explanation={"severity": "None", "highlighted_inconsistencies": [], "recommendations": [], "bridges": []}, severity="None")
+    manuscript_score([design, research])
+    assert design["score_trace"]["checks"]["logical_support"]["rule"] != "loose_link"
+    assert research["score_trace"]["checks"]["logical_support"]["rule"] == "loose_link"
+
+
+def test_the_ai_is_told_a_short_name_or_acronym_of_the_same_name_is_not_an_issue():
+    from services import v7_explain
+    assert "A shortened form, an acronym or the full title of the same name" in v7_explain.STRICT_RULES

@@ -180,7 +180,7 @@ def overall_from(values, power=None):
 
 
 PERFECT_SHOWN_BELOW = 99.0   # the highest overall score a paper with any lost point can get (scoring-2026-11-29.6)
-SCORING_VERSION = "scoring-2026-11-30.8"   # supporting text filtered from what is read; no neighbour check skipped. Bump on every rule change.
+SCORING_VERSION = "scoring-2026-11-30.9"   # no missing link asked of a design-description part (screens, diagrams). Bump on every rule change.
 # History: scoring-2026-11-28 (statuses, rulebook, caps), scoring-2026-11-29 (review below 0.95, missing transition 0.5,
 # area = average of the neighbour rate and the far-apart rate), scoring-2026-11-29.2 (area = points / checks),
 # scoring-2026-11-29.3 (missing link = whole pair rated below 0.5, costs 0.5 in Context, Operational and Logical only),
@@ -205,7 +205,9 @@ SCORING_VERSION = "scoring-2026-11-30.8"   # supporting text filtered from what 
 # rewrites a table description or a figure introduction is dropped; the AI is told tables and figures are supporting context, prompt 13),
 # scoring-2026-11-30.8 (30.7 skipped whole neighbour checks at a list, table or caption and dropped any advice on a "Table N ..."
 # sentence; now data-dictionary entries, figure and diagram descriptions and bare captions are taken out of the text that is read,
-# a line with research figures is always kept, and every neighbour pair is checked on what is left).
+# a line with research figures is always kept, and every neighbour pair is checked on what is left),
+# scoring-2026-11-30.9 (no missing link is asked of a part that describes a design artefact by its heading: user interface, use case,
+# ERD, data dictionary, database or network design, architecture, flowcharts; the pair is still reviewed for contradictions).
 GRADED = ("Critical", "Moderate", "Minor")
 
 # What each grade means. A grade is decided by what the AI can QUOTE from the paper, never by the model's rating band.
@@ -1882,11 +1884,24 @@ def enough_text_for_link(pair):
 STANDALONE_PART = re.compile(r"(?i)^\s*(abstract|executive summary)(\s*\(\d+\))?\s*$")
 
 
+# A part that describes a design artefact of a system (its screens, diagrams, database or network), judged by its heading
+# (scoring-2026-11-30.9). Its text walks through an illustration ("The Splash Page is the first screen shown ..."), so a linking
+# sentence between it and the next part connects two illustration descriptions, which no reader needs (2026-12-01: "These system
+# requirements and architectural diagrams directly shape the visual layout ..." was suggested between Analysis-Design Phase and User
+# Interface Design). The pair is still reviewed for contradictions; only the missing link is not asked for.
+DESIGN_PART = re.compile(r"(?i)\b(?:user interface|interface design|ui design|ui/ux|storyboard|wireframes?|mock-?ups?|use case|"
+                         r"data ?flow diagram|dfd|entity relationship|erd|data dictionary|database (?:design|schema)|"
+                         r"network (?:design|model|topology|diagram|architecture)|system architecture|architecture diagram|"
+                         r"architectural design|functional decomposition|flowcharts?|context diagram|site ?map)\b")
+
+
 def link_expected(pair):
-    """A missing link can be judged: both parts are long enough and neither is a standalone abstract. Captions, diagram descriptions
-    and data-dictionary lines are already out of the text (descriptive_line), so the link is judged on the research text that is left."""
-    return (enough_text_for_link(pair) and not STANDALONE_PART.match(pair.get("section_a") or "")
-            and not STANDALONE_PART.match(pair.get("section_b") or ""))
+    """A missing link can be judged: both parts are long enough, neither is a standalone abstract, and neither describes a design
+    artefact (DESIGN_PART). Captions, diagram descriptions and data-dictionary lines are already out of the text (descriptive_line),
+    so the link is judged on the research text that is left."""
+    names = (pair.get("section_a") or "", pair.get("section_b") or "")
+    return (enough_text_for_link(pair) and not any(STANDALONE_PART.match(name) for name in names)
+            and not any(DESIGN_PART.search(name) for name in names))
 
 
 CAPTION = re.compile(r"^(table|figure|fig\.|chart|graph|appendix|source|note)\s*[\dIVXivx:.]", re.IGNORECASE)
