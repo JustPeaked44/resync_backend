@@ -845,3 +845,22 @@ Research Methodology), and the report hid P43's.
 Still different by nature: a Google Doc's Word export is Google's own conversion, not byte-for-byte the Word file it was made from,
 so a link and an upload of the "same" paper can differ slightly in text; any text difference gives the pairs new fingerprints and
 a fresh AI review.
+
+## 34. No score caps; the remaining lost points without a card (`scoring-2026-12-02.2`, audit 2026-12-02)
+
+**No caps (owner decision 2026-12-02).** A test paper scored areas of 100, 100, 80 and 100 (average 95) but 69 overall, because one
+Critical finding capped the overall at 69. That read as a contradiction, so the caps are removed: the overall is the average of
+the areas, rounded up (at most 99 when anything lost a point). A Critical finding costs its own check (0 of its share) and so its
+area. Reports made before this version still show the cap they were scored with.
+
+**Lost points that still had no card:**
+
+1. **A same-study mismatch** (two parts about different studies, `apply_subject_check`) was graded Critical with no recommendation,
+   so section 31 withdrew it: a real mismatch cost nothing. It now has a note card ("Make B report on the same study as A").
+2. **A whole-paper conflict with no rewritten sentence** (`full_check._add_finding`) had no recommendation either and was
+   withdrawn the same way. It now has a note card ("Make this sentence agree with ...").
+3. **A pair that lost points on an estimate** (the AI review or the same-study check did not answer, so the model's rating was
+   used) had no card, and To fix listed it nowhere while other cards existed (the "weakest connections" list appears only when
+   there are no cards). It is now listed under "could not be fully checked by the AI".
+
+So in To fix every pair that lost points is a card (a quoted problem, a weak link) or a not-fully-checked entry.

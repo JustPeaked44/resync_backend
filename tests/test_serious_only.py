@@ -106,7 +106,9 @@ def test_sections_about_different_subjects_are_a_critical_mismatch_even_when_not
     assert explanation["severity"] == "Critical" and "do not belong to the same study" in explanation["highlighted_inconsistencies"][0]["why"]
     assert asked == [False, True] and flow[0]["subject_check"]["accepted"] is True and flow[0]["subject_check"]["words_agree"] is True
     findings, recommendations = flatten_explanations(flow, sections)
-    assert len(findings) == 1 and findings[0]["evidence_verified"] and recommendations == []
+    assert len(findings) == 1 and findings[0]["evidence_verified"]
+    # the mismatch has a card, so it is shown and counted (audit 2026-12-02: it had none and was withdrawn)
+    assert len(recommendations) == 1 and recommendations[0]["kind"] == "note" and recommendations[0]["found_by"].startswith("Same-study check")
 
 
 def test_the_subject_check_only_accepts_quotes_that_are_in_the_text(monkeypatch):

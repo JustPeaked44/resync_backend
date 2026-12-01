@@ -110,3 +110,22 @@ def test_a_google_docs_link_is_read_from_its_word_export(monkeypatch):
 
     monkeypatch.setattr(main, "download_google_docx", unavailable)
     assert asyncio.run(main.google_doc_payload("https://docs.google.com/document/d/abcdefghijklmnop/edit", "x")) == (None, "x")
+
+
+def test_a_whole_paper_conflict_with_no_rewrite_still_gets_a_card_and_costs_points():
+    """Audit 2026-12-02: a confirmed whole-paper conflict with no suggested rewrite had no recommendation, so section 31 withdrew
+    it. It now gets a note card and is counted."""
+    from services import full_check
+    sections = [{"name": "Methodology", "text": "We surveyed 120 nurses in two hospitals. " + PROSE},
+                {"name": "Results", "text": REAL + " Data from 96 nurses in one hospital were analysed. " + PROSE}]
+    pair = flow_of(sections)[0]
+    a = {"section": "Methodology", "quote": "We surveyed 120 nurses in two hospitals.", "statement": "120 nurses, two hospitals"}
+    b = {"section": "Results", "quote": "Data from 96 nurses in one hospital were analysed.", "statement": "96 nurses, one hospital"}
+    conflict = {"a": a, "b": b, "fix": b, "what": "Different sample", "why": "120 nurses in two hospitals against 96 in one.",
+                "category": "methodology"}
+    full_check._add_finding(pair, sections, conflict, "Moderate", None)
+    pair["severity"], pair["failed_dimension"] = pair["explanation"]["severity"], pair["explanation"]["failed_dimension"]
+    _, recommendations = flatten_explanations([pair], sections)
+    _, breakdown = manuscript_score([pair])
+    assert len(recommendations) == 1 and recommendations[0]["kind"] == "note"
+    assert pair["severity"] == "Moderate" and breakdown["operational_alignment"]["score"] == 25.0

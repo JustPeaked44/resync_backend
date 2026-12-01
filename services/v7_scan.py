@@ -183,7 +183,7 @@ def whole_percent(value):
     exact = round(value, 6)   # 94.99999999 is float noise
     whole = float(math.floor(exact + 0.5))
     return min(whole, PERFECT_SHOWN_BELOW) if whole >= 100 and exact < 100 else whole
-SCORING_VERSION = "scoring-2026-12-02.1"   # advice quoting only a table row is dropped, so it never costs points without a card. Bump on every rule change.
+SCORING_VERSION = "scoring-2026-12-02.2"   # no score caps: overall = average of the areas; every lost point has a card. Bump on every rule change.
 # History: scoring-2026-11-28 (statuses, rulebook, caps), scoring-2026-11-29 (review below 0.95, missing transition 0.5,
 # area = average of the neighbour rate and the far-apart rate), scoring-2026-11-29.2 (area = points / checks),
 # scoring-2026-11-29.3 (missing link = whole pair rated below 0.5, costs 0.5 in Context, Operational and Logical only),
@@ -412,7 +412,10 @@ def manuscript_score(pairs, transitions=None):
 
 # The worst verified grade sets a ceiling on the overall score (owner decision, 2026-11-29). The per-check and per-category maths
 # are untouched: the ceiling is applied last, so one serious contradiction can never hide behind many passing checks.
-SCORE_CAPS = (("Critical", 69.0, "Needs Revision"), ("Moderate", 84.0, "Solid"))
+# No ceilings since scoring-2026-12-02.2 (owner decision 2026-12-02): a Critical finding capped the overall at 69 even when the four
+# areas averaged 95, which read as a contradiction. A finding now lowers only its own check and area. The old rule was
+# (("Critical", 69.0, "Needs Revision"), ("Moderate", 84.0, "Solid")).
+SCORE_CAPS = ()
 
 
 def score_cap(pairs, overall):
@@ -432,7 +435,7 @@ def score_cap(pairs, overall):
         return {"score": overall, "uncapped": overall, "applied": False, "grade": grade, "ceiling": ceiling, "band": band_name,
                 "pairs": ids, "note": f"Overall Score: {overall:g}% (already at or below the {ceiling:g}% ceiling set by the {finding})"}
     return {"score": overall, "uncapped": overall, "applied": False, "grade": None, "ceiling": None, "band": None, "pairs": [],
-            "note": f"Overall Score: {overall:g}% (no Critical or Moderate finding, so no ceiling)"}
+            "note": f"Overall Score: {overall:g}% (the average of the areas, rounded up)"}
 
 
 def enforce_severity(explanation, names):
@@ -494,8 +497,7 @@ def scoring_summary(flow, breakdown, review_status=None):
             "score_cap": cap,
             "caps": [{"grade": grade, "ceiling": ceiling, "band": band_name} for grade, ceiling, band_name in SCORE_CAPS],
             "formula": ("Each category has 100 points, shared equally by its checks (far-apart pairs with the same two roles count as one "
-                        "check, at their lowest score), shown as a whole number. Overall = average of the applicable categories, rounded up, then capped: "
-                        "at most 69 with any verified Critical finding, at most 84 with any verified Moderate finding.")}
+                        "check, at their lowest score), shown as a whole number. Overall = average of the applicable categories, rounded up.")}
 
 
 def merge_repeated_sections(parsed_sections, section_order):
@@ -1624,11 +1626,17 @@ async def apply_subject_check(flow, sections):
             continue
         a, b = pair["section_a"], pair["section_b"]
         what = f'The "{a}" section is about {found["subject_a"]}, but the "{b}" section is about {found["subject_b"]}.'
+        quote_b = found["quote_b"] if found["quote_b"] and found["quote_b"] in sections[pair["index_b"]]["text"] else None
+        # Every point lost has a card (section 31): without one this Critical mismatch was withdrawn (audit 2026-12-02).
+        advice = [{"section": b, "original_sentence": quote_b, "kind": "note", "source": "Same-study check (fixed rule)",
+                   "issue": what, "category": "objectives",
+                   "recommended_revision": f'Make "{b}" report on the same study as "{a}", or take it out of this paper.',
+                   "action": f'Check that "{b}" belongs to this study.'}]
         pair["explanation"] = dict(pair["explanation"], severity="Critical", failed_dimension="objectives_alignment", link_summary=what,
                                    comparison={"a_says": found["subject_a"], "b_says": found["subject_b"]},
                                    highlighted_inconsistencies=[{"section": b, "quote": found["quote_b"], "what": what,
                                                                  "why": "The two sections do not belong to the same study."}],
-                                   reference_list=[{"section": a, "sentence": found["quote_a"]}], recommendations=[], bridges=[])
+                                   reference_list=[{"section": a, "sentence": found["quote_a"]}], recommendations=advice, bridges=[])
 
 
 async def explain_flow(sections, flow, roles=None, full_check_task=None):
@@ -1985,8 +1993,8 @@ def flatten_explanations(flow, sections=None):
             None, dict(pair["scores"], numeric_applicable=pair["numeric_applicable"]))
         pair_recommendations = sorted(explanation["recommendations"],
                                       key=lambda r: (names.index(r["section"]),
-                                                     sections[(pair["index_a"], pair["index_b"])[names.index(r["section"])]]["text"].find(r["original_sentence"])
-                                                     if sections else r["original_sentence"]))
+                                                     sections[(pair["index_a"], pair["index_b"])[names.index(r["section"])]]["text"].find(r["original_sentence"] or "")
+                                                     if sections else r["original_sentence"] or ""))
         findings_before = len(findings)   # this pair's own findings start here
         for item in explanation["highlighted_inconsistencies"]:
             quotes = [{"section": item["section"], "text": item["quote"]}] if item["quote"] else []

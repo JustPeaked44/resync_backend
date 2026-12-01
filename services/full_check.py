@@ -391,6 +391,14 @@ def _add_finding(pair: Dict[str, Any], sections: List[Dict[str, Any]], conflict:
         explanation["recommendations"].append({
             "section": fix["section"], "original_sentence": fix["quote"], "recommended_revision": fixed, "kind": "edit",
             "issue": conflict["why"], "category": conflict["category"]})
+    elif not fixed and not any(r.get("original_sentence") == fix["quote"] for r in explanation["recommendations"]):
+        # A confirmed conflict with no rewritten sentence still gets a card (a note), so it is shown and counted: without one,
+        # "every point lost has a card" withdrew it (audit 2026-12-02).
+        other = b if fix is a else a
+        explanation["recommendations"].append({
+            "section": fix["section"], "original_sentence": fix["quote"], "kind": "note", "source": "Whole-paper check",
+            "recommended_revision": f'Make this sentence agree with what "{other["section"]}" says: "{other["quote"]}", or explain the difference.',
+            "action": "Make the two parts agree.", "issue": conflict["why"], "category": conflict["category"]})
     if not explanation.get("link_summary"):
         explanation["link_summary"] = conflict["why"]
     if not (explanation["comparison"].get("a_says") or explanation["comparison"].get("b_says")):

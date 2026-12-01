@@ -107,23 +107,23 @@ def test_a_part_too_short_to_rate_keeps_the_ai_reviews_verdict():
     assert unrelated["score_trace"]["checks"]["context_alignment"]["rule"] == "subject_not_checked"
 
 
-def test_one_critical_issue_costs_only_its_area_and_caps_the_score_at_69():
+def test_one_critical_issue_costs_only_its_area():
     flow = [pair(1, 0, 1), pair(2, 1, 2), pair(3, 0, 2, roles=("methodology", "results"), severity="Critical", dimension="methodology_fit")]
     score, breakdown = manuscript_score(flow)
     assert breakdown["operational_alignment"]["exact"] == 66.67         # (1 + 1 + 0) / 3 checks
     assert breakdown["context_alignment"]["score"] == 100.0             # no spillover
     assert uncapped(breakdown) == 92.0                                  # (100 + 66.67 + 100 + 100) / 4 = 91.67, rounded up
-    assert score == 69.0 and score_cap(flow, 92.0)["note"] == "Overall Score: 69% (Capped from 92% due to Critical finding in P3)"
+    assert score == 92.0 and score_cap(flow, 92.0)["applied"] is False   # no ceilings since scoring-2026-12-02.2
 
 
-def test_minor_and_moderate_issues_and_the_84_cap():
+def test_minor_and_moderate_issues():
     flow = [pair(1, 0, 1, severity="Minor", dimension="objectives_alignment"), pair(2, 1, 2),
             pair(3, 0, 2, roles=("objectives", "conclusion"), severity="Moderate", dimension="claim_support")]
     score, breakdown = manuscript_score(flow)
     assert breakdown["context_alignment"]["exact"] == 83.33              # (0.5 + 1 + 1) / 3 checks
     assert breakdown["logical_support"]["score"] == 75.0                 # (1 + 1 + 0.25) / 3 checks
     assert uncapped(breakdown) == 90.0                                   # (83.33 + 100 + 100 + 75) / 4 = 89.58 -> 90
-    assert score == 84.0                                                 # a Moderate finding caps at 84
+    assert score == 90.0                                                 # no ceiling since scoring-2026-12-02.2
 
 
 def test_missing_and_inapplicable_areas_leave_the_denominator():
@@ -195,7 +195,7 @@ def test_failures_say_why_points_were_lost():
     _, breakdown = manuscript_score(flow)
     reasons = {(f["order"], f["reason"]) for f in breakdown["context_alignment"]["failures"]}
     assert reasons == {(1, "contradiction"), (2, "loose_link"), (3, "estimate")}
-    assert scoring_summary(flow, breakdown)["scoring_version"] == "scoring-2026-12-02.1"
+    assert scoring_summary(flow, breakdown)["scoring_version"] == "scoring-2026-12-02.2"
 
 
 # ---- the real paper: 11_BAD_Operational_Alignment.docx (verdicts only, no manuscript text) -----------------------------
@@ -224,8 +224,8 @@ def test_paper_11_from_its_pairs_to_its_final_score():
         # the points every counted check adds up to exactly the area score
         assert math.isclose(sum(p["score_trace"]["checks"][name].get("category_points") or 0 for p in flow), entry["exact"], abs_tol=0.01)
     assert uncapped(breakdown) == 95.0                                    # (95.71 + 87.97 + 100 + 95.51) / 4 = 94.80 -> 95
-    assert score == 69.0
-    assert scoring_summary(flow, breakdown)["score_cap"]["note"] == "Overall Score: 69% (Capped from 95% due to Critical finding in P2)"
+    assert score == 95.0                                                 # no ceiling since scoring-2026-12-02.2
+    assert scoring_summary(flow, breakdown)["score_cap"]["note"] == "Overall Score: 95% (the average of the areas, rounded up)"
     # what each pair cost the overall score adds up to 100 minus the exact (unrounded) average
     lost = sum(p["score_trace"]["points_lost"] for p in flow)
     assert math.isclose(lost, 100 - sum(expected.values()) / 4, abs_tol=0.02)
