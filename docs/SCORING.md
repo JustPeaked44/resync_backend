@@ -822,3 +822,26 @@ were lost" shows each loss by its severity (Critical, Moderate, Minor, Weak link
 
 Paper 11 (section 10) now: Context 95.71, Operational 87.97, Evidence 100, Logical 95.51; uncapped 95, capped at 69 by the Critical
 finding in P2. On 19 saved scans, areas at 100 went from 28 of 75 to 12 (from 18 of 57 to 3 outside Evidence Consistency).
+
+## 33. Every deduction has a visible card; a link reads like an upload (`scoring-2026-12-02.1`, audit 2026-12-02)
+
+A scan of the team's own manuscript showed Logical Support losing points to two pairs with one card in To fix. Reproduced on
+the DOCX: the backend produced recommendations for both pairs (P43 Related Literature -> Related Studies, P44 Related Studies ->
+Research Methodology), and the report hid P43's.
+
+1. **The report hid prose as "table content".** `quotesTable` (frontend `src/lib/tableContent.ts`) treated any sentence that
+   contained a table cell of 8+ characters as quoting the table. Data-dictionary cells such as "manuscript", "platform" and
+   "recommendation" made it hide 624 of the paper's 1,045 prose sentences (29 of 35 in Related Studies), so their findings cost
+   points with no card. A sentence now counts as table content only when it is a cell or row, lies inside a cell, or contains a
+   cell of 6+ words (100 of 1,045 left, nearly all table text the reader turns into lines).
+2. **The backend drops what the report would hide.** Advice whose sentence exists only inside table rows ("a | b | c") is dropped
+   (`quoted_only_in_table`), so by section 31 its problem is withdrawn instead of costing points with no card.
+3. **A card names the weak link of its own pair.** A pair with a Minor/Moderate/Critical card that is also a weak link in other
+   areas says "Also a weak link: Logical Support", so the -3 of that weak link is explained on the same card.
+4. **A Google Docs link reads like an upload on every platform.** The web app downloads a link's Word export and uploads it; a
+   link sent as a link (the mobile app, the API) used only the Word text, without its paragraph styles or the saved sections. It
+   now goes through the same upload path (`google_doc_payload`), with Google's plain-text export only as the fallback.
+
+Still different by nature: a Google Doc's Word export is Google's own conversion, not byte-for-byte the Word file it was made from,
+so a link and an upload of the "same" paper can differ slightly in text; any text difference gives the pairs new fingerprints and
+a fresh AI review.

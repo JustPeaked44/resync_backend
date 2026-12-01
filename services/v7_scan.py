@@ -183,7 +183,7 @@ def whole_percent(value):
     exact = round(value, 6)   # 94.99999999 is float noise
     whole = float(math.floor(exact + 0.5))
     return min(whole, PERFECT_SHOWN_BELOW) if whole >= 100 and exact < 100 else whole
-SCORING_VERSION = "scoring-2026-12-01.3"   # area scores are whole numbers; points over checks (11-29.6), weak neighbours in every area. Bump on every rule change.
+SCORING_VERSION = "scoring-2026-12-02.1"   # advice quoting only a table row is dropped, so it never costs points without a card. Bump on every rule change.
 # History: scoring-2026-11-28 (statuses, rulebook, caps), scoring-2026-11-29 (review below 0.95, missing transition 0.5,
 # area = average of the neighbour rate and the far-apart rate), scoring-2026-11-29.2 (area = points / checks),
 # scoring-2026-11-29.3 (missing link = whole pair rated below 0.5, costs 0.5 in Context, Operational and Logical only),
@@ -1947,6 +1947,16 @@ def locate_recommendations(recommendations, shown_sections):
                            char_start=match.start() if match else None, char_end=match.end() if match else None)
 
 
+def quoted_only_in_table(sentence, text):
+    """True when the sentence is found in the section only inside table rows (lines written "a | b | c"), never in its prose."""
+    wanted = " ".join((sentence or "").lower().split())
+    if not wanted:
+        return False
+    lines = [" ".join(line.lower().split()) for line in (text or "").splitlines()]
+    in_table = any(wanted in line for line in lines if " | " in line)
+    return in_table and not any(wanted in line for line in lines if " | " not in line)
+
+
 def flatten_explanations(flow, sections=None):
     from services.v7_explain import recommendation_category
 
@@ -2020,7 +2030,16 @@ def flatten_explanations(flow, sections=None):
         offered = pair_recommendations if (pair.get("severity") or explanation.get("severity")) in ADVISED else []
         # A fixed rule quotes exactly what it checked (a numbered objective such as "1.3. marital status; and" looks like a label),
         # so only the AI's advice goes through the label filter.
-        advice = [item for item in offered if (item.get("source") or not senseless_recommendation(item)) and in_section(item)]
+        def in_table_only(item):
+            # The report never shows advice on a sentence that exists only inside a table row ("a | b | c"); it is dropped here
+            # too, so its problem is withdrawn instead of costing points with no card (audit 2026-12-02).
+            if not sections or item.get("original_sentence") is None:
+                return False
+            return quoted_only_in_table(item["original_sentence"],
+                                        sections[(pair["index_a"], pair["index_b"])[names.index(item["section"])]]["text"])
+
+        advice = [item for item in offered if (item.get("source") or not senseless_recommendation(item)) and in_section(item)
+                  and not in_table_only(item)]
         pair["recommendations_dropped"] = len(offered) - len(advice)   # unsupported advice is left out, and the report says so
         sides = {item["section"] for item in advice}
         if len(sides) > 1:

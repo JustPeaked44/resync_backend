@@ -69,3 +69,44 @@ def test_a_shown_problem_still_costs_its_points():
     _, recommendations = flatten_explanations(flow, sections)
     _, breakdown = manuscript_score(flow)
     assert len(recommendations) == 1 and breakdown["logical_support"]["score"] == 50.0   # one check at 0.5
+
+
+def test_advice_that_quotes_only_a_table_row_is_dropped_and_costs_nothing():
+    """Audit 2026-12-02: the report hides advice on a sentence that exists only inside a table, so the backend drops it too and
+    the problem is withdrawn instead of costing points with no card. A prose sentence that merely uses a word that is also a
+    table cell ("manuscript") is kept and charged."""
+    from services.v7_scan import quoted_only_in_table
+    table = "Field | Type | Description\nmanuscript | VARCHAR(100) | The manuscript title entered by the researcher"
+    assert quoted_only_in_table("The manuscript title entered by the researcher", table)
+    assert not quoted_only_in_table("The manuscript title entered by the researcher", table + "\nThe manuscript title entered by the researcher.")
+    cell = "The manuscript title entered by the researcher"
+    sections = [{"name": "Related Studies", "text": PROSE + "\n" + table},
+                {"name": "Research Methodology", "text": REAL + " " + PROSE}]
+    flow = flow_of(sections)
+    minor(flow[0], cell, quote_a=PROSE.split(". ")[0] + ".")
+    flow[0]["explanation"]["recommendations"][0]["section"] = "Related Studies"
+    _, recommendations = flatten_explanations(flow, sections)
+    _, breakdown = manuscript_score(flow)
+    assert recommendations == [] and flow[0]["advice_filtered"] == "Minor"
+    assert all(entry["score"] in (100.0, "N/A") for entry in breakdown.values())
+
+
+def test_a_google_docs_link_is_read_from_its_word_export(monkeypatch):
+    """Audit 2026-12-02: a link sent by the mobile app used Google's text, while the web app sent the Word export: the same
+    document could be split into different sections. Both now read the Word export."""
+    import asyncio
+    import main
+
+    async def word_export(doc_id):
+        return bytearray(b"PK-docx-bytes"), "Thesis.docx"
+
+    monkeypatch.setenv("GDOC_AS_DOCX", "on")   # the test settings switch the Word route off
+    monkeypatch.setattr(main, "download_google_docx", word_export)
+    data, name = asyncio.run(main.google_doc_payload("https://docs.google.com/document/d/abcdefghijklmnop/edit", None))
+    assert (data, name) == (b"PK-docx-bytes", "Thesis.docx")
+
+    async def unavailable(doc_id):
+        raise RuntimeError("export blocked")
+
+    monkeypatch.setattr(main, "download_google_docx", unavailable)
+    assert asyncio.run(main.google_doc_payload("https://docs.google.com/document/d/abcdefghijklmnop/edit", "x")) == (None, "x")

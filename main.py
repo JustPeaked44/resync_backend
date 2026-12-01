@@ -827,6 +827,12 @@ async def _execute_scan_pipeline(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid base64 encoding in file_content_base64."
             )
+    if payload is None and req.doc_url and "docs.google.com" in req.doc_url:
+        # A Google Docs link sent as a link (the mobile app, or the API) is read exactly like the web app reads it: the
+        # document's Word export goes through the upload path below, with its paragraph styles and the saved sections, so
+        # the same document gives the same sections, pairs and score whichever app sent it (audit 2026-12-02). Only when
+        # that export cannot be had does google_doc_text fall back to Google's plain-text export.
+        payload, filename = await google_doc_payload(req.doc_url, filename)
     content_hash = SectionCache.content_hash(payload, req.template_toc) if payload else None
     cached = await SectionCache.find(req.user_id, content_hash) if content_hash else None
     parse_result: Optional[Dict[str, Any]] = None
@@ -2446,6 +2452,18 @@ async def download_google_docx(doc_id: str):
     while len(_gdoc_docx_cache) > 8:
         _gdoc_docx_cache.pop(next(iter(_gdoc_docx_cache)), None)
     return data, filename
+
+
+async def google_doc_payload(doc_url: str, filename: Optional[str] = None):
+    """(Word export bytes, file name) of a public Google Doc, or (None, filename) when the export cannot be had."""
+    if os.getenv("GDOC_AS_DOCX", "on").strip().lower() in ("off", "false", "0", "no"):
+        return None, filename
+    try:
+        data, name = await download_google_docx(DocumentIngestionService.extract_google_doc_id(doc_url))
+        return (bytes(data), name or filename) if data else (None, filename)
+    except Exception as error:
+        logger.warning("Google Doc %s could not be read as a Word file (%s); using its text export", doc_url[:60], error)
+        return None, filename
 
 
 async def google_doc_text(doc_url: str) -> str:
