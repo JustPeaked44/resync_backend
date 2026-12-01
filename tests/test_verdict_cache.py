@@ -57,12 +57,19 @@ class FakeClient:
         return FakeTable(self.rows)
 
 
-def verdict(severity="None", **extra):
+FIX_SENTENCE = "The respondents reported that the new survey was useful for the whole class."
+
+
+def verdict(severity="None", section=None, **extra):
     # A real graded verdict always quotes the paper (normalize_explanation drops it otherwise, and the severity rulebook needs it).
-    quoted = [{"section": "B", "quote": "quoted sentence", "what": "w", "why": "y"}] if severity in ("Critical", "Moderate", "Minor") else []
+    graded = severity in ("Critical", "Moderate", "Minor")
+    quoted = [{"section": "B", "quote": "quoted sentence", "what": "w", "why": "y"}] if graded else []
+    # ...and a problem costs points only with a recommendation shown for it (scoring-2026-12-01.1)
+    advice = [{"section": section, "original_sentence": FIX_SENTENCE, "issue": "It disagrees with the other part.",
+               "recommended_revision": "The respondents reported that the survey was useful."}] if graded and section else []
     return {"severity": severity, "failed_dimension": "none" if severity in ("None", None) else "claim_support", "coherence_scores": {},
             "link_summary": "", "comparison": {"a_says": "", "b_says": ""}, "highlighted_inconsistencies": quoted,
-            "recommendations": [], "reference_list": [], "bridges": [], **extra}
+            "recommendations": advice, "reference_list": [], "bridges": [], **extra}
 
 
 # ---- the cache on its own ---------------------------------------------------------------------------------------
@@ -111,7 +118,7 @@ def test_the_switch_turns_remembering_off(monkeypatch):
 # ---- the review uses it -----------------------------------------------------------------------------------------
 
 def paper(texts):
-    sections = [{"name": name, "text": text + " more words" * 20} for name, text in zip("ABCD", texts)]   # long enough to judge a link
+    sections = [{"name": name, "text": text + " more words" * 20 + ". " + FIX_SENTENCE} for name, text in zip("ABCD", texts)]   # long enough to judge a link
     ratings = [0.3, 0.55, 0.7]       # one Critical, one Moderate, one Minor pair
     raw = [{"scores": {"pair_weight": 1, "overall_coherence": o, "objectives_alignment": o, "methodology_fit": o,
                        "numeric_consistency": o, "claim_support": o}} for o in ratings]
@@ -126,7 +133,7 @@ def ai(monkeypatch, on):
 
     async def batch(items):
         asked.append(sorted(item["id"] for item in items))
-        return {item["id"]: verdict("Moderate" if "bad" in item["text_a"] + item["text_b"] else "None",
+        return {item["id"]: verdict("Moderate" if "bad" in item["text_a"] + item["text_b"] else "None", section=item["role_b"],
                                     bridges=[{"section": item["role_a"], "placement": "end", "sentence": "x"}] * 2) for item in items}
 
     async def none(*_, **__):
@@ -217,7 +224,7 @@ def test_a_contradiction_the_second_review_misses_is_lowered_one_grade(monkeypat
     async def flips(items):
         calls["n"] += 1
         first_look = calls["n"] <= 3                            # the three severity groups; later calls are second looks
-        return {item["id"]: verdict("Moderate" if first_look or item["id"] == 2 else "None",
+        return {item["id"]: verdict("Moderate" if first_look or item["id"] == 2 else "None", section=item["role_b"],
                                     bridges=[{"section": item["role_a"], "placement": "end", "sentence": "x"}] * 2) for item in items}
 
     monkeypatch.setattr(v7_explain, "explain_batch", flips)
@@ -233,7 +240,7 @@ def test_when_the_second_review_cannot_run_the_first_verdict_stands(monkeypatch,
 
     async def first_only(items):
         calls["n"] += 1
-        return {item["id"]: verdict("Minor") for item in items} if calls["n"] <= 3 else {}
+        return {item["id"]: verdict("Minor", section=item["role_b"]) for item in items} if calls["n"] <= 3 else {}
 
     monkeypatch.setattr(v7_explain, "explain_batch", first_only)
     asyncio.run(explain_flow(sections, flow))

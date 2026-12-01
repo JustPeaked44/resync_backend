@@ -203,7 +203,8 @@ def test_a_loose_link_is_a_minor_issue_and_a_pair_the_ai_never_judged_keeps_its_
 
 
 def test_the_ai_reviews_own_grade_decides_the_contradiction_checks(monkeypatch):
-    sections = [{"name": n, "text": "enough words for a valid section " * 8} for n in "ABCDE"]
+    claim = "The students reported that the tool improved every part of their writing."
+    sections = [{"name": n, "text": "enough words for a valid section " * 8 + claim} for n in "ABCDE"]
     overall = [0.2, 0.5, 0.8, 0.3]
     raw = [{"scores": {"pair_weight": 1, "overall_coherence": o, "objectives_alignment": o, "methodology_fit": o,
                        "numeric_consistency": o, "claim_support": o}} for o in overall]
@@ -214,7 +215,9 @@ def test_the_ai_reviews_own_grade_decides_the_contradiction_checks(monkeypatch):
         graded = verdicts[role_a] != "None"
         return {"severity": verdicts[role_a], "failed_dimension": "none" if not graded else "claim_support", "coherence_scores": {},
                 "highlighted_inconsistencies": [{"section": role_b, "quote": "enough words", "what": "w", "why": "y"}] if graded else [],
-                "recommendations": [], "reference_list": [{"section": role_a, "sentence": "enough words"}] if graded else [], "bridges": []}
+                "recommendations": [{"section": role_b, "original_sentence": claim, "issue": "Too broad.",   # shown, so it can cost points
+                                     "recommended_revision": "The students reported that the tool improved their writing."}] if graded else [],
+                "reference_list": [{"section": role_a, "sentence": "enough words"}] if graded else [], "bridges": []}
 
     async def fake_summary(*_):
         return None

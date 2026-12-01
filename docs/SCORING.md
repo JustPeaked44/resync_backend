@@ -784,3 +784,22 @@ reviewed for contradictions. On the local test files only capstone design subsec
 
 The report also changed: the "What we checked" tab is called "Pairings", and a missing-link card with no suggested sentence has "Show
 me the end of ..." and "Show me the start of ..." buttons.
+
+## 31. Every point lost has a recommendation (`scoring-2026-12-01.1`)
+
+A report lost 4 x 5 points to four Minor problems but showed one card in "To fix". The AI had graded four pairs, but the advice for
+three of them was left out afterwards: it quoted supporting text (a diagram, screen or data-dictionary description, a label or
+caption), a sentence that is not in the part, or a sentence another card already shows. The grade still cost points, so the score
+named problems the reader could not see or fix.
+
+Now the grade is tied to what is shown (`flatten_explanations`):
+
+- A graded pair with at least one recommendation shown is charged as before.
+- A graded pair whose only advice repeats a sentence already shown for another pair is the same issue: status `same_issue`, not
+  counted again.
+- A graded pair with no recommendation left to show is not a problem in the argument: its grade is withdrawn (`severity` "None",
+  the AI's grade kept in `advice_filtered`), its findings are dropped, and its checks pass with rule `advice_filtered`. It costs
+  nothing and sets no score cap. The scan log still reports the AI's own grades.
+
+So "Where points were lost" and "To fix" always list the same problems (missing links excepted: each charged missing link has its
+own linking-sentence card).

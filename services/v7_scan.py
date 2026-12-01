@@ -180,7 +180,7 @@ def overall_from(values, power=None):
 
 
 PERFECT_SHOWN_BELOW = 99.0   # the highest overall score a paper with any lost point can get (scoring-2026-11-29.6)
-SCORING_VERSION = "scoring-2026-11-30.9"   # no missing link asked of a design-description part (screens, diagrams). Bump on every rule change.
+SCORING_VERSION = "scoring-2026-12-01.1"   # a problem costs points only when its recommendation is shown. Bump on every rule change.
 # History: scoring-2026-11-28 (statuses, rulebook, caps), scoring-2026-11-29 (review below 0.95, missing transition 0.5,
 # area = average of the neighbour rate and the far-apart rate), scoring-2026-11-29.2 (area = points / checks),
 # scoring-2026-11-29.3 (missing link = whole pair rated below 0.5, costs 0.5 in Context, Operational and Logical only),
@@ -240,6 +240,9 @@ CHECK_RULES = {
     "no_rating": "Insufficient evidence: the model could not rate this part, and there is no AI verdict to fall back on.",
     "not_rated": "Insufficient evidence: one of the sections has too little text to rate.",
     "same_issue": "Not counted: the same quoted sentence is already counted for another pair.",
+    "advice_filtered": ("The AI graded a problem here, but every sentence it quoted is supporting text (a label, a caption, a table, "
+                        "diagram or screen description, or a sentence that is not in the part), so there is nothing to fix in the "
+                        "argument. No recommendation is shown and it costs nothing: full point."),
 }
 CHECK_STATUSES = {
     "evaluated": "Judged and counted in the score.",
@@ -252,6 +255,8 @@ CHECK_STATUSES = {
 
 def _check(pair, key, neighbors):
     """(status, rule, credit, severity charged) for one pair judged for one category."""
+    if pair.get("advice_filtered"):
+        return "evaluated", "advice_filtered", 1.0, None
     severity = pair.get("severity")
     explanation = pair.get("explanation") or {}
     also = explanation.get("also_failed") or {}
@@ -313,7 +318,7 @@ def manuscript_score(pairs, transitions=None):
     `transitions` is accepted for older callers and not used."""
     from services.pairing import group_key, group_label
     scored = [p for p in pairs if p["scores"]["overall_coherence"] is not None]
-    duplicates = duplicate_issue_orders(scored)
+    duplicates = duplicate_issue_orders(scored) | {p.get("order") for p in scored if p.get("issue_shown_elsewhere")}
     traces = {id(p): {} for p in pairs}
     for p in pairs:
         if p["scores"]["overall_coherence"] is None:
@@ -1815,8 +1820,10 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None):
         # Why a report has the recommendations it has: how the AI graded the pairs, and how many pieces of advice it offered against how
         # many were kept. A report with none then says whether the AI found nothing, found only small things, or offered advice that
         # was dropped because its sentence is not in the section.
-        grades = collections.Counter(p["severity"] or "unreviewed" for p in flow if p["scores"]["overall_coherence"] is not None)
-        offered = sum(len(((p["explanation"] or {}).get("recommendations")) or []) for p in flow if p["severity"] in SERIOUS)
+        # the AI's own grades, before a problem with no recommendation left to show is withdrawn
+        grades = collections.Counter(p.get("advice_filtered") or p["severity"] or "unreviewed" for p in flow if p["scores"]["overall_coherence"] is not None)
+        offered = sum(len(((p["explanation"] or {}).get("recommendations")) or []) for p in flow
+                      if (p.get("advice_filtered") or p["severity"]) in SERIOUS)
         log.info("Scan %s pair review: %s; AI advice offered for serious pairs %d, kept %d",
                  str(gemini.scan_context.get())[:8], ", ".join(f"{name} {count}" for name, count in sorted(grades.items())), offered, len(recommendations))
         if unreviewed and (gemini.quota_reached() or gemini.rate_limited()):   # mandatory: a scan the AI limit cut short stops here
@@ -1990,6 +1997,7 @@ def flatten_explanations(flow, sections=None):
                                       key=lambda r: (names.index(r["section"]),
                                                      sections[(pair["index_a"], pair["index_b"])[names.index(r["section"])]]["text"].find(r["original_sentence"])
                                                      if sections else r["original_sentence"]))
+        findings_before = len(findings)   # this pair's own findings start here
         for item in explanation["highlighted_inconsistencies"]:
             quotes = [{"section": item["section"], "text": item["quote"]}] if item["quote"] else []
             quotes.extend({"section": ref["section"], "text": ref["sentence"]}
@@ -2018,6 +2026,7 @@ def flatten_explanations(flow, sections=None):
                              "finding_status": "material_issue"})
             seen_findings[(item["section"], norm(item["quote"]))] = findings[-1]
         number = 0
+        shown_edits = repeated = 0
         # Advice is only for serious inconsistencies: a pair graded Minor, a loose link or a clear pair gets none.
         serious = (pair.get("severity") or explanation.get("severity")) in SERIOUS
         # A recommendation fixes a quoted sentence and says why. Both sections of a clashing pair cannot be rewritten toward each other,
@@ -2051,10 +2060,12 @@ def flatten_explanations(flow, sections=None):
             key = (item["section"], norm(item["original_sentence"]))
             if item["original_sentence"] is not None:  # the default advice has no sentence to dedupe on
                 if key in highlighted:   # one recommendation per sentence, however many pairs raise it
+                    repeated += 1
                     continue
                 highlighted.add(key)
             revision = item["recommended_revision"]
             number += 1
+            shown_edits += not item.get("kind") == "add"
             category = item.get("category") if item.get("category") in ("objectives", "methodology", "claims", "numeric") else fallback_category
             add = item.get("kind") == "add"
             other = names[1] if item["section"] == names[0] else names[0]
@@ -2092,4 +2103,19 @@ def flatten_explanations(flow, sections=None):
                                     "recommended_revision": revision, "recommendation_text": revision,
                                     "recommendation_priority": "High" if score < 50 else "Medium" if score < 70 else "Low",
                                     "target_section_name": item["section"]})
+        # Every point lost must have a card in "To fix" (2026-12-01): a graded problem whose advice was all left out (it quoted a label,
+        # a caption, a diagram or data-dictionary description, or a sentence not in the part) is not a problem in the argument, so its
+        # grade is withdrawn and it costs nothing; one whose sentence is already shown for another pair is that same issue.
+        grade = pair.get("severity")
+        if grade in GRADED and not shown_edits:
+            if repeated:
+                pair["issue_shown_elsewhere"] = True
+            else:
+                pair["advice_filtered"] = grade
+                pair["severity"] = "None"
+                pair["failed_dimension"] = "none"
+                dropped = {id(f) for f in findings[findings_before:]}
+                del findings[findings_before:]
+                for quoted in [k for k, f in seen_findings.items() if id(f) in dropped]:
+                    del seen_findings[quoted]
     return findings, recommendations

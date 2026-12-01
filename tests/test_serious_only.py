@@ -61,7 +61,7 @@ def test_a_recommendation_without_a_reason_is_not_shown():
 
 
 def test_the_same_finding_quoted_from_either_side_is_listed_once():
-    sections, flow = flow_with("Critical", [])
+    sections, flow = flow_with("Critical", [EDIT])
     a, b = "A says the sample had 40 students in total.", "B says the sample had 90 students."
     flow[0]["explanation"]["highlighted_inconsistencies"] = [
         {"section": "A", "quote": a, "what": "Sample differs", "why": "40 against 90."},
