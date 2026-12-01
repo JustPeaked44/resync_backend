@@ -35,6 +35,7 @@ from services.notification import NotificationDeliveryService
 from services.credits import credits_service
 from services.scoring import compute_citation_integrity
 from services.section_cache import SectionCache
+from services import template_check
 from services import pairing
 from services.v7_scan import locate_recommendations
 from services.v7_scan import (comparable_sections, comparable_sections_report, merge_repeated_sections, manuscript_preview_sections, assemble_flow, explain_flow,
@@ -2197,6 +2198,38 @@ class OutlineResponse(BaseModel):
     excerpt: List[str]
     looks_like_paper: bool = True
     paper_problem: Optional[str] = None
+
+
+class TemplateCheckResponse(BaseModel):
+    is_template: bool
+    reason: Optional[str] = None   # why it was refused, in words to show the person
+
+
+@app.post(
+    "/api/templates/check",
+    response_model=TemplateCheckResponse,
+    summary="Check that an upload is a manuscript template",
+    description=(
+        "Takes a Word file, a text file or a public Google Docs link and says whether it can be used as a chapter template: "
+        "at most 5 MB, headings that a research paper needs, and not a written paper. The web app applies the same rules "
+        "itself; other apps ask here. Nothing is stored."
+    ),
+    tags=["Manuscripts"],
+)
+async def check_template_upload(
+    file: Optional[UploadFile] = File(None, description="Template (.docx or .txt)"),
+    doc_url: Optional[str] = Form(None, description="Public Google Docs link to the template"),
+    authenticated_user_id: str = Depends(get_authenticated_user_id),
+) -> TemplateCheckResponse:
+    if file is not None:
+        data = await _read_upload(file, template_check.TOO_LARGE_MESSAGE)
+        name = file.filename or "template.docx"
+    elif doc_url and doc_url.startswith("https://docs.google.com/document/"):
+        data, name = await download_google_docx(DocumentIngestionService.extract_google_doc_id(doc_url))
+    else:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Send a template file or a Google Docs link.")
+    reason = await asyncio.to_thread(template_check.template_refusal, data, name)
+    return TemplateCheckResponse(is_template=reason is None, reason=reason)
 
 
 def _template_headings(template_toc: Optional[str]) -> List[str]:
