@@ -26,19 +26,14 @@ OVERALL_POWER = float(os.getenv("OVERALL_POWER", "1"))  # 1 = plain average of t
 # A failed check still earns part of a point so the four categories do not all drop by the same step when one pair is weak:
 # a contradiction keeps this share of the point by severity; a loose link keeps its own rating for that category (under 0.5).
 CONTRADICTION_CREDIT = {"Critical": 0.0, "Moderate": 0.25, "Minor": 0.5}
-# What one verified problem costs its area, whatever the length of the paper (scoring-2026-11-30): each area starts at 100. Before, an
-# area was checks passed / checks made, so one Critical contradiction among 14 to 90 section pairs only lowered it to 93-99 and every
-# area looked perfect next to a capped overall score. The same quoted sentence found by several pairs is one problem, charged once.
-PROBLEM_COST = {"Critical": 30.0, "Moderate": 15.0, "Minor": 5.0}
-# A missing transition between two neighbouring parts (scoring-2026-11-30.3, owner decision): it costs Logical Support a small fixed
-# amount, less than a Minor contradiction, because the parts do not disagree but the reader cannot follow how one leads to the next.
-# At most MAX_CHARGED_LINKS are charged (the weakest-rated first), so a paper split oddly into many short parts is not crushed by them.
-# From scoring-2026-11-29.8 to 11-30.2 it cost nothing.
-LINK_COST = 3.0
-MAX_CHARGED_LINKS = 3
-LOOSE_LINK_CREDIT = 0.5   # marks the check as not passed in the counts; the points it costs are LINK_COST, not this share
+# scoring-2026-12-01.2 (owner decision 2026-12-01): each area is points earned / checks counted again (scoring-2026-11-29.6), because
+# with a fixed cost per quoted problem an area with nothing quoted always showed 100. The fixed cost (scoring-2026-11-30 to
+# 12-01.1) is kept on branch scoring/fixed-cost-2026-12-01.
+# A neighbouring pair the model rates below CHECK_PASS_AT for an area is weakly connected there, even when the AI quoted nothing: that
+# check earns its own rating (at most WEAK_LINK_CREDIT), in every area (the rule of 2026-11-25, 3031d10: "most papers and non-papers
+# scored 100"). It is charged once, through its ratings: there is no separate missing-link cost.
+WEAK_LINK_CREDIT = 0.5
 # The area a missing transition is recorded in: Logical Support, how one part leads to the next. Recorded once, with a linking sentence.
-LINK_AREAS = ("claim_support",)
 # A part with fewer words than this (a heading and one line before a table) cannot be judged for a missing link: there is not
 # enough text to tell whether a transition is missing, so it is never flagged or charged for one.
 MIN_LINK_WORDS = 40
@@ -180,7 +175,15 @@ def overall_from(values, power=None):
 
 
 PERFECT_SHOWN_BELOW = 99.0   # the highest overall score a paper with any lost point can get (scoring-2026-11-29.6)
-SCORING_VERSION = "scoring-2026-12-01.1"   # a problem costs points only when its recommendation is shown. Bump on every rule change.
+
+
+def whole_percent(value):
+    """An area score as a whole number (scoring-2026-12-01.3, owner decision): rounded half up, but an area that lost any point is at
+    most PERFECT_SHOWN_BELOW, never 100. The overall is then worked out from these whole numbers, so what is shown adds up."""
+    exact = round(value, 6)   # 94.99999999 is float noise
+    whole = float(math.floor(exact + 0.5))
+    return min(whole, PERFECT_SHOWN_BELOW) if whole >= 100 and exact < 100 else whole
+SCORING_VERSION = "scoring-2026-12-01.3"   # area scores are whole numbers; points over checks (11-29.6), weak neighbours in every area. Bump on every rule change.
 # History: scoring-2026-11-28 (statuses, rulebook, caps), scoring-2026-11-29 (review below 0.95, missing transition 0.5,
 # area = average of the neighbour rate and the far-apart rate), scoring-2026-11-29.2 (area = points / checks),
 # scoring-2026-11-29.3 (missing link = whole pair rated below 0.5, costs 0.5 in Context, Operational and Logical only),
@@ -213,27 +216,26 @@ GRADED = ("Critical", "Moderate", "Minor")
 # What each grade means. A grade is decided by what the AI can QUOTE from the paper, never by the model's rating band.
 SEVERITY_RULEBOOK = {
     "Critical": ("Both sections are quoted and the two statements cannot both be true about the same study (for example a different "
-                 "sample size, design or answer to an objective), or the two sections are about different studies. Costs its area 30 points."),
+                 "sample size, design or answer to an objective), or the two sections are about different studies. Loses the check's whole share of the area."),
     "Moderate": ("A specific claim, method, aim or figure is quoted from one section and is clearly inconsistent with, or unsupported by, "
-                 "what the other section says or promises. Costs its area 15 points."),
-    "Minor": "A small but real difference in a quoted figure, term or name between the two sections. Costs its area 5 points.",
+                 "what the other section says or promises. Loses three quarters of the check's share."),
+    "Minor": "A small but real difference in a quoted figure, term or name between the two sections. Loses half of the check's share.",
     "None": ("No quotable inconsistency. A low model rating alone is not an inconsistency. A missing transition between neighbouring "
-             "sections is not graded either: it costs Logical Support 3 points (at most 3 charged), with a linking sentence to add."),
+             "sections is not graded either: an area the model rates below 50% loses part of the check's share, with a card to link the two parts."),
 }
 
 # How one check (one pair judged for one category) earns its point.
 CHECK_RULES = {
-    "contradiction": "An inconsistency was quoted in this category; it costs the area a fixed amount by grade (Critical 30, Moderate 15, Minor 5).",
-    "pass_reviewed": "The AI reviewed the pair and found nothing it could quote in this category: full point.",
-    "pass_model": "The model rated the pair 0.95 or more, so it counts as consistent without an AI review: full point.",
-    "loose_link": ("The two neighbouring sections (each at least 40 words) are only loosely linked as a whole (overall model rating below 0.5) and no transition "
-                   "joins them. Recorded in Logical Support only, where it costs 3 points (at most 3 missing links are charged, the "
-                   "weakest-rated first). A linking sentence to add is suggested."),
+    "contradiction": "An inconsistency was quoted in this category; the check loses part of its share by grade (Critical all of it, Moderate three quarters, Minor half).",
+    "pass_reviewed": "The AI reviewed the pair and found nothing it could quote in this category: no points lost.",
+    "pass_model": "The model rated the pair 95% or more, so it counts as consistent without an AI review: no points lost.",
+    "loose_link": ("The two neighbouring parts are weakly connected in this area: the model rated them below 50% for it and the AI quoted "
+                   "no problem. The check keeps only its rating's share (at most half). A card in To fix asks to strengthen the link."),
     "no_figure_conflict": ("Both sections hold figures, but not where the model reads. The headcount comparison, the AI review and the "
-                           "whole-paper check found no conflicting figures: full point."),
-    "ai_failed": ("The AI review did not finish, so the check rests on the model's rating alone: full point at 0.5 or more, otherwise "
-                  "the rating itself. Marked as an estimate."),
-    "subject_not_checked": ("The neighbouring sections are very loosely linked (model rating below 0.30), and the check that the two "
+                           "whole-paper check found no conflicting figures: no points lost."),
+    "ai_failed": ("The AI review did not finish, so the check rests on the model's rating alone: no points lost at 50% or more, "
+                  "otherwise it keeps its rating's share. Marked as an estimate."),
+    "subject_not_checked": ("The neighbouring sections are very loosely linked (model rating below 30%), and the check that the two "
                             "sections are about the same study did not run, so the check rests on the model's rating. Marked as an estimate."),
     "no_figures": "Not applicable: one or both sections hold no numerical data.",
     "whole_paper_other_category": "Not applicable: this pair was found by the whole-paper check and counts only in the category it contradicts.",
@@ -285,10 +287,10 @@ def _check(pair, key, neighbors):
         # So unrelated text the AI cleared (nothing to contradict) cannot score 100: a pair rated below SUBJECT_CHECK_BELOW overall (the
         # pairs the subject check asks about) earns its point only once that check confirmed both sections are about the same study.
         return "ai_failed", "subject_not_checked", max(0.0, rating), None
-    if neighbors and overall is not None and overall < CHECK_PASS_AT and key in LINK_AREAS and link_expected(pair):
-        # A missing transition: the WHOLE neighbouring pair is loosely linked (overall rating below CHECK_PASS_AT), and the AI found
-        # nothing to quote. It is recorded in Logical Support only and costs LINK_COST there (scoring-2026-11-30.3).
-        return "evaluated", "loose_link", LOOSE_LINK_CREDIT, None
+    if neighbors and rating < CHECK_PASS_AT and link_expected(pair):
+        # Weakly connected in this area: the model rated it below CHECK_PASS_AT and the AI quoted nothing (scoring-2026-12-01.2, from
+        # 3031d10). It earns its rating, at most WEAK_LINK_CREDIT, in every area, Evidence Consistency included.
+        return "evaluated", "loose_link", max(0.0, min(WEAK_LINK_CREDIT, rating)), None
     if not pair.get("explanation"):
         return "evaluated", "pass_model", 1.0, None
     return "evaluated", "pass_reviewed", 1.0, None
@@ -301,11 +303,11 @@ def manuscript_score(pairs, transitions=None):
     CHECK_RULES allows. Only checks with status "evaluated" or "ai_failed" count (CHECK_STATUSES): a category that does not
     apply to a pair, or that could not be judged, neither lowers nor raises the score.
 
-    Points are only lost to an inconsistency the AI could quote, graded by SEVERITY_RULEBOOK, and only in the category it was
-    charged to: a Critical contradiction never spills over into the pair's other categories. A neighbouring pair loosely linked as
-    a whole (overall rating below CHECK_PASS_AT, no transition) costs Logical Support LINK_COST (at most MAX_CHARGED_LINKS charged),
-    with a linking sentence to add (owner decision, 2026-11-30). A pair the AI could not review falls back to the model's rating and is counted
-    in `estimated`.
+    Points are lost to an inconsistency the AI could quote, graded by SEVERITY_RULEBOOK, and only in the category it was
+    charged to: a Critical contradiction never spills over into the pair's other categories. A neighbouring pair the model rates
+    below CHECK_PASS_AT for a category, with nothing quoted, is weakly connected there and earns its rating (at most WEAK_LINK_CREDIT),
+    in every category, with a card asking to link the two parts (scoring-2026-12-01.2). A pair the AI could not review falls back to the
+    model's rating and is counted in `estimated`.
 
     A category has two kinds of checks: neighbouring pairs (`flow`) and far-apart pairs that must agree (`cross`). Far-apart
     pairs are grouped by their two roles (pairing.group_key): every methodology subsection against every results subsection is
@@ -369,41 +371,19 @@ def manuscript_score(pairs, transitions=None):
                                "flow": {"items": 0, "passed": 0}, "cross": {"items": 0, "passed": 0, "pairs": 0, "groups": 0},
                                "basis": None, "limited": False, "estimated": 0, "baseline": None, "penalty": 0, "deductions": []}
             continue
-        share = 100 / total      # what one check is worth when a check rests on an estimate
-        # Every verified problem costs PROBLEM_COST, counted once per quoted sentence (duplicates are "same_issue") but not merged into
-        # its far-apart group: grouping keeps many subsections from inflating the number of checks, which no longer sets the cost.
-        problems = [(p, e) for p in scored for e in [traces[id(p)][name]] if e["rule"] == "contradiction"]
-        deductions = []
-        for p, entry in problems:
-            cost = PROBLEM_COST.get(entry["severity"], 0.0)
-            entry["category_points_lost"] = cost
-            deductions.append({"order": p.get("order"), "section_a": p.get("section_a", ""), "section_b": p.get("section_b", ""),
-                               "severity": entry["severity"], "points": cost})
-        # A missing link costs LINK_COST, for at most MAX_CHARGED_LINKS of them (the weakest-rated overall first); the rest are listed
-        # as tips that cost nothing.
-        links = sorted(((p, e) for p, e in flow_checks if e["rule"] == "loose_link"),
-                       key=lambda item: (item[0]["scores"].get("overall_coherence") or 0, item[0].get("order") or 0))
-        for rank, (p, entry) in enumerate(links):
-            cost = LINK_COST if rank < MAX_CHARGED_LINKS else 0.0
-            entry["category_points_lost"] = cost
-            if cost:
-                deductions.append({"order": p.get("order"), "section_a": p.get("section_a", ""), "section_b": p.get("section_b", ""),
-                                   "severity": "Missing link", "points": cost})
-        # A check the AI could not judge keeps the old proportional estimate: it is not a verified problem, so it costs only the share
-        # of the area the model's rating says it lost.
-        for _, entry in flow_checks + cross_checks:
-            if entry["rule"] not in ("contradiction", "loose_link"):
-                entry["category_points_lost"] = round((1 - entry["credit"]) * share, 4)
-        for p in scored:
-            entry = traces[id(p)][name]
-            if entry.get("category_points_lost") is not None:
-                entry["category_points"] = round((share if entry["counted"] else 0) - entry["category_points_lost"], 4)
-        penalty = sum(d["points"] for d in deductions) + sum(e["category_points_lost"] for _, e in flow_checks + cross_checks
-                                                             if e["rule"] not in ("contradiction", "loose_link"))
-        score = max(0.0, 100 - penalty) / 100
         earned = counts["flow"][2] + counts["cross"][2]
+        score = earned / total   # points earned / checks counted: every counted check weighs the same (scoring-2026-11-29.6)
+        share = 100 / total      # what one check is worth in this category
+        for _, entry in flow_checks + cross_checks:
+            entry["category_points"] = round(entry["credit"] * share, 4)
+            entry["category_points_lost"] = round((1 - entry["credit"]) * share, 4)
+        # Where the points went, for "Where points were lost": a quoted problem (its grade) or a weak connection.
+        deductions = [{"order": p.get("order"), "section_a": p.get("section_a", ""), "section_b": p.get("section_b", ""),
+                       "severity": entry["severity"] if entry["rule"] == "contradiction" else "Weak link",
+                       "points": entry["category_points_lost"]}
+                      for p, entry in flow_checks + cross_checks if entry["rule"] in ("contradiction", "loose_link") and entry["credit"] < 1]
         estimated = sum(e["status"] == "ai_failed" for _, e in flow_checks + cross_checks)
-        breakdown[name] = {"score": round(score * 100, 2), "halves": False, "items": total,
+        breakdown[name] = {"score": whole_percent(score * 100), "exact": round(score * 100, 2), "halves": False, "items": total,
                            "passed": counts["flow"][1] + counts["cross"][1],
                            "issues": sum(f["reason"] == "contradiction" for f in failures), "pairs": total,
                            "failures": failures,
@@ -413,10 +393,10 @@ def manuscript_score(pairs, transitions=None):
                            "points": {"perfect": counts["flow"][1] + counts["cross"][1],
                                       "partial": sum(f["credit"] > 0 for f in failures),
                                       "zero": sum(f["credit"] == 0 for f in failures),
-                                      "earned": round(counts["flow"][2] + counts["cross"][2], 2), "total": total},
-                           "basis": "fixed_cost",
+                                      "earned": round(earned, 2), "total": total},
+                           "basis": "points_over_checks",
                            "limited": total < MIN_HALF_CHECKS, "estimated": estimated,
-                           "baseline": 100, "penalty": round(penalty, 2), "deductions": deductions}
+                           "baseline": None, "penalty": round(sum(d["points"] for d in deductions), 2), "deductions": deductions}
     applicable = [name for name, entry in breakdown.items() if entry["score"] != "N/A"]
     for p in pairs:
         checks = traces[id(p)]
@@ -513,8 +493,8 @@ def scoring_summary(flow, breakdown, review_status=None):
             "not_applicable_categories": na, "limitations": limitations,
             "score_cap": cap,
             "caps": [{"grade": grade, "ceiling": ceiling, "band": band_name} for grade, ceiling, band_name in SCORE_CAPS],
-            "formula": ("Each category = points earned / checks counted x 100 (far-apart pairs with the same two roles count as one "
-                        "check, at their lowest score). Overall = average of the applicable categories, rounded up, then capped: "
+            "formula": ("Each category has 100 points, shared equally by its checks (far-apart pairs with the same two roles count as one "
+                        "check, at their lowest score), shown as a whole number. Overall = average of the applicable categories, rounded up, then capped: "
                         "at most 69 with any verified Critical finding, at most 84 with any verified Moderate finding.")}
 
 
@@ -1872,13 +1852,13 @@ def analysis_quality(to_explain, unreviewed, whole_paper_check_ran):
 
 
 def weak_link(pair):
-    """A neighboring pair loosely connected as a whole (the "loose link" of manuscript_score, a missing link). Only
-    such a pair needs a sentence added between its sections; advice for any other pair would fix nothing."""
-    if pair.get("adjacent", True) is False:
+    """A neighbouring pair weakly connected in at least one area (the "loose_link" check of manuscript_score): the model rated that
+    area below CHECK_PASS_AT. Only such a pair needs a sentence added between its parts; advice for any other pair would fix nothing."""
+    if pair.get("adjacent", True) is False or pair["scores"].get("overall_coherence") is None or not link_expected(pair):
         return False
-    overall = pair["scores"].get("overall_coherence")
-    # the same test as the loose_link rule: the whole pair loosely linked, and both parts long enough to judge
-    return overall is not None and overall < CHECK_PASS_AT and link_expected(pair)
+    figures = pair.get("figures_in_sections", pair.get("numeric_applicable", True)) or pair.get("numeric_applicable")
+    return any(rating is not None and rating < CHECK_PASS_AT for key, rating in pair["scores"].items()
+               if key in DIMENSION_NAMES and (key != "numeric_consistency" or (figures and pair.get("numeric_applicable", True))))
 
 
 def enough_text_for_link(pair):
@@ -1941,7 +1921,7 @@ WHY_IT_MATTERS = {
     "methodology": "Results and conclusions are only credible when they come from the methods the paper describes.",
     "claims": "A claim the evidence does not support weakens the argument and is likely to be questioned at the defense.",
     "numeric": "Figures that disagree make readers doubt every number in the paper.",
-    "add": "A clear link between neighbouring sections helps the reader follow the argument. Without it, Logical Support loses 3 points.",
+    "add": "A clear link between neighbouring sections helps the reader follow the argument. Where the two parts are weakly connected, the areas rated below 50% lose points.",
 }
 
 

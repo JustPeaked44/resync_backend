@@ -162,7 +162,7 @@ def test_checks_are_counted_per_pair_and_category_and_each_category_is_a_percent
              pair_for_score("Minor", "claim_support", order=3), pair_for_score("None", "none", order=4), pair_for_score(None, None, order=5)]
     score, breakdown = manuscript_score(pairs)
     assert {name: entry["score"] for name, entry in breakdown.items()} == {
-        "context_alignment": 100.0, "operational_alignment": 55.0, "evidence_consistency": 100.0, "logical_support": 95.0}   # 100 - 30 - 15; 100 - 5
+        "context_alignment": 100.0, "operational_alignment": 65.0, "evidence_consistency": 100.0, "logical_support": 90.0}
     operational = breakdown["operational_alignment"]
     assert (operational["items"], operational["passed"], operational["issues"]) == (5, 3, 2)
     assert [(f["reason"], f["severity"]) for f in operational["failures"]] == [("contradiction", "Critical"), ("contradiction", "Moderate")]   # traceable
@@ -172,7 +172,7 @@ def test_checks_are_counted_per_pair_and_category_and_each_category_is_a_percent
 def test_the_overall_is_the_average_of_the_category_percentages_rounded_up():
     pairs = [pair_for_score("Critical", "objectives_alignment", order=1), pair_for_score("None", "none", order=2), pair_for_score("None", "none", order=3)]
     score, breakdown = manuscript_score(pairs)
-    assert breakdown["context_alignment"]["score"] == 70.0 and breakdown["context_alignment"]["passed"] == 2   # 100 - 30
+    assert breakdown["context_alignment"]["exact"] == 66.67 and breakdown["context_alignment"]["passed"] == 2
     assert manuscript_score([pair_for_score("None", "none", order=1)])[0] == 100.0   # exactly 100 stays 100
 
 
@@ -180,26 +180,22 @@ def test_a_category_with_no_applicable_pair_is_na_and_left_out_of_the_average():
     pairs = [pair_for_score("Moderate", "claim_support", numeric=False, order=1), pair_for_score("None", "none", numeric=False, order=2)]
     score, breakdown = manuscript_score(pairs)
     assert breakdown["evidence_consistency"]["score"] == "N/A" and breakdown["evidence_consistency"]["failures"] == []
-    assert breakdown["logical_support"]["score"] == 85.0   # 100 - 15
+    assert breakdown["logical_support"]["exact"] == 62.5
 
 
 def test_a_loose_link_is_a_minor_issue_and_a_pair_the_ai_never_judged_keeps_its_rating():
-    """Owner decision 2026-11-29 (reversing 2026-11-28): a loosely linked neighbouring pair with no transition is a Minor issue and
-    earns half a point, with a linking sentence to add. Far-apart pairs are meant to differ and still pass; a pair the AI could not
+    """A weakly connected neighbouring pair with nothing quoted earns its rating (at most half a point) in every weak area, with a card
+    to link the two parts (scoring-2026-12-01.2, the rule of 2026-11-25). Far-apart pairs are meant to differ and still pass; a pair the AI could not
     review still rests on the model's rating."""
     neighbor = pair_for_score("None", "none", order=1, overall=0.4)
     far = dict(pair_for_score("None", "none", order=2, overall=0.4), adjacent=False)
     far_unreviewed = dict(pair_for_score(None, None, order=3, overall=0.4), adjacent=False)
     _, breakdown = manuscript_score([neighbor, far, far_unreviewed])
-    logical = breakdown["logical_support"]
-    assert (logical["items"], logical["passed"]) == (3, 1)
-    # scoring-2026-11-30.3: the missing link is recorded in Logical Support and costs 3 points there
-    assert [(f["order"], f["rule"], f["credit"]) for f in logical["failures"]] == [(1, "loose_link", 0.5), (3, "ai_failed", 0.4)]
-    assert neighbor["score_trace"]["checks"]["logical_support"]["rule"] == "loose_link"
-    assert neighbor["score_trace"]["checks"]["logical_support"]["category_points_lost"] == 3.0
-    # scoring-2026-11-29.7: the missing link is charged once, in Logical Support; Context only has the unreviewed estimate
-    assert [f["order"] for f in breakdown["context_alignment"]["failures"]] == [3]
-    assert far_unreviewed["score_trace"]["checks"]["context_alignment"]["status"] == "ai_failed" and breakdown["context_alignment"]["estimated"] == 1
+    context = breakdown["context_alignment"]
+    assert (context["items"], context["passed"]) == (3, 1)
+    assert [(f["order"], f["rule"], f["credit"]) for f in context["failures"]] == [(1, "loose_link", 0.4), (3, "ai_failed", 0.4)]   # keeps its rating (12-01.2)
+    assert neighbor["score_trace"]["checks"]["context_alignment"]["rule"] == "loose_link"
+    assert far_unreviewed["score_trace"]["checks"]["context_alignment"]["status"] == "ai_failed" and context["estimated"] == 1
 
 
 def test_the_ai_reviews_own_grade_decides_the_contradiction_checks(monkeypatch):
@@ -229,9 +225,10 @@ def test_the_ai_reviews_own_grade_decides_the_contradiction_checks(monkeypatch):
     assert flow[1]["explanation"]["severity_rule"].startswith("Critical:")
     score, breakdown = manuscript_score(flow)
     logical = breakdown["logical_support"]
-    assert (logical["items"], logical["passed"], logical["issues"]) == (4, 0, 3)   # three contradictions and the loose link (0.3, −3 points)
-    # a contradiction in claims never spills over, and the two loose links (0.2 and 0.3) cost in Logical Support only
-    assert breakdown["context_alignment"]["score"] == 100.0
+    assert (logical["items"], logical["passed"], logical["issues"]) == (4, 0, 3)   # three contradictions and the weak link (0.3)
+    # a contradiction in claims never spills over; the weak pairs (0.2 and 0.3) keep their ratings in every area (12-01.2)
+    context = breakdown["context_alignment"]
+    assert [(f["order"], f["rule"], f["credit"]) for f in context["failures"]] == [(1, "loose_link", 0.2), (4, "loose_link", 0.3)]
 
 
 def test_failed_reviews_get_a_second_one_at_a_time_pass(monkeypatch):
@@ -441,8 +438,8 @@ def test_every_counted_check_weighs_the_same_so_many_far_apart_groups_can_dilute
     assert (context["flow"], context["cross"]) == ({"items": 3, "passed": 0, "credit": 1.2},
                                                    {"items": 10, "passed": 10, "credit": 10.0, "pairs": 10, "groups": 10})
     assert (context["items"], context["passed"]) == (13, 10)
-    assert context["score"] == round((1.2 + 10) / 13 * 100, 2) == 86.15   # 11.2 points / 13 checks (the old halves gave 70)
-    assert score == 87.0
+    assert context["exact"] == round((1.2 + 10) / 13 * 100, 2) == 86.15   # 11.2 points / 13 checks (the old halves gave 70)
+    assert context["score"] == 86.0 and score == 86.0   # whole areas (12-01.3): the overall is worked out from 86, not 86.15
     only_cross = [dict(pair_for_score("None", "none", order=1, overall=0.6), adjacent=False)]
     assert manuscript_score(only_cross)[1]["context_alignment"]["score"] == 100.0                    # a single kind of check stands alone
 
@@ -451,9 +448,8 @@ def test_a_category_with_fewer_than_three_checks_is_marked_limited():
     one_miss_of_two = [pair_for_score(None, None, order=1, overall=0.4), pair_for_score("None", "none", order=2, overall=0.6)]
     far = [dict(pair_for_score("None", "none", order=n, overall=0.6), adjacent=False) for n in (3, 4, 5)]
     category = manuscript_score(one_miss_of_two + far)[1]["context_alignment"]
-    assert (category["flow"]["items"], category["cross"]["items"]) == (2, 3) and category["basis"] == "fixed_cost"
-    # a check the AI could not judge keeps its proportional estimate: it lost 0.6 of one check in five (12 points)
-    assert category["score"] == 88.0 and category["limited"] is False
+    assert (category["flow"]["items"], category["cross"]["items"]) == (2, 3) and category["basis"] == "points_over_checks"
+    assert category["score"] == 88.0 and category["limited"] is False   # (0.4 + 1 + 3) / 5 checks; five checks are enough
     few = manuscript_score(one_miss_of_two)[1]["context_alignment"]
     assert few["score"] == 70.0 and few["limited"] is True              # (0.4 + 1) / 2: one check moves this a lot
 
@@ -461,7 +457,7 @@ def test_a_category_with_fewer_than_three_checks_is_marked_limited():
 def test_a_category_with_only_one_kind_of_check_uses_that_kind_alone():
     flow_only = [pair_for_score("None", "none", order=n, overall=0.9) for n in (1, 2)]
     category = manuscript_score(flow_only)[1]["context_alignment"]
-    assert category["basis"] == "fixed_cost" and category["halves"] is False and category["score"] == 100.0
+    assert category["basis"] == "points_over_checks" and category["halves"] is False and category["score"] == 100.0
     chapters_only = [dict(pair_for_score("None", "none", order=n, overall=0.9), adjacent=False) for n in (1, 2, 3)]
     assert manuscript_score(chapters_only)[1]["context_alignment"]["score"] == 100.0
 
@@ -528,8 +524,7 @@ def test_the_same_sentence_reported_by_two_pairs_gives_one_finding_and_one_recom
 
 
 def test_the_points_shown_add_up_to_the_score():
-    """The checks and their points are still counted and shown; the score is 100 minus the fixed cost of each problem, and the points
-    each check shows add up to it (scoring-2026-11-30)."""
+    """Every check is worth one point; a pass earns 1 and a failed check earns its credit. The score is made of exactly those points."""
     def pair(order, adjacent, severity, rating):
         scores = {k: rating for k in ("overall_coherence", "objectives_alignment", "methodology_fit", "numeric_consistency", "claim_support")}
         return {"order": order, "section_a": "a", "section_b": "b", "adjacent": adjacent, "numeric_applicable": False, "scores": scores,
@@ -540,9 +535,8 @@ def test_the_points_shown_add_up_to_the_score():
     entry = breakdown["context_alignment"]
     assert entry["points"] == {"perfect": 3, "partial": 3, "zero": 1, "earned": 1.75 + 2.5, "total": 7}
     assert entry["flow"]["credit"] == 1 + 0 + 0.5 + 0.25 and entry["cross"]["credit"] == 2.5
-    # 100 - (Critical 30 + Minor 5 + Moderate 15 + Minor 5)
-    assert entry["score"] == 45.0 and entry["penalty"] == 55.0
-    assert math.isclose(sum(p["score_trace"]["checks"]["context_alignment"]["category_points"] for p in flow), 45.0, abs_tol=0.01)
+    # Option A: the score is exactly the points earned over the checks counted
+    assert entry["exact"] == round((1.75 + 2.5) / 7 * 100, 2) == 60.71
 
 
 # ---- how complete the analysis was --------------------------------------------------------------------------------------
@@ -606,16 +600,16 @@ def test_explain_flow_reports_whole_paper_state(monkeypatch, state):
 def test_an_ai_cleared_neighbor_far_below_the_pass_mark_needs_the_subject_check_to_earn_its_point():
     """Unrelated text has no contradiction to quote, so the AI clearing it is not enough (this is what let 96b74f3 score non-papers
     100). Below 0.30 a cleared neighbour earns its point only once the subject check confirmed one study; until then it is an
-    estimate on the model's rating. Between 0.30 and 0.5 it is a missing link (3 points). Far-apart chapters are meant to differ."""
+    estimate on the model's rating. Between 0.30 and 0.5 a loose link costs nothing. Far-apart chapters are meant to differ."""
     unrelated = pair_for_score("None", "none", order=1, overall=0.15)
     weak = pair_for_score("None", "none", order=2, overall=0.4)
     far = dict(pair_for_score("None", "none", order=3, overall=0.15), adjacent=False)
-    logical = manuscript_score([unrelated, weak, far])[1]["logical_support"]
-    assert [(f["order"], f["rule"], f["credit"]) for f in logical["failures"]] == [(1, "subject_not_checked", 0.15), (2, "loose_link", 0.5)]
-    assert logical["passed"] == 1   # the far-apart pair; the loose link (0.4) costs 3 points
-    checked = dict(unrelated, subject_checked=True)   # the AI confirmed one study: now it is an ordinary missing link
-    failures = manuscript_score([checked, weak, far])[1]["logical_support"]["failures"]
-    assert [(f["order"], f["rule"]) for f in failures] == [(1, "loose_link"), (2, "loose_link")]
+    context = manuscript_score([unrelated, weak, far])[1]["context_alignment"]
+    assert [(f["order"], f["rule"], f["credit"]) for f in context["failures"]] == [(1, "subject_not_checked", 0.15), (2, "loose_link", 0.4)]
+    assert context["passed"] == 1
+    checked = dict(unrelated, subject_checked=True)   # the AI confirmed one study: now it is an ordinary weak link, keeping its rating
+    failures = manuscript_score([checked, weak, far])[1]["context_alignment"]["failures"]
+    assert [(f["order"], f["rule"], f["credit"]) for f in failures] == [(1, "loose_link", 0.15), (2, "loose_link", 0.4)]
 
 
 def test_a_document_of_unrelated_sections_scores_low_instead_of_100():
@@ -685,7 +679,7 @@ def test_finding_a_second_problem_on_a_pair_never_raises_a_score():
     overall, after = manuscript_score([pair])
     assert pair["severity"] == "Critical" and pair["explanation"]["also_failed"] == {"objectives_alignment": "Moderate"}
     assert after["context_alignment"] == before["context_alignment"]          # the first problem is still charged
-    assert after["evidence_consistency"]["score"] == 70.0 and overall < before_overall   # 100 - 30 for the Critical
+    assert after["evidence_consistency"]["score"] == 0 and overall < before_overall
 
 
 def test_one_quoted_sentence_is_charged_at_its_most_serious_grade():
@@ -694,19 +688,19 @@ def test_one_quoted_sentence_is_charged_at_its_most_serious_grade():
                  explanation={"highlighted_inconsistencies": quote})
     critical = dict(pair_for_score("Critical", "claim_support", order=2, overall=0.9), adjacent=False,
                     explanation={"highlighted_inconsistencies": quote})
-    assert manuscript_score([minor, critical])[1]["logical_support"]["score"] == 70.0   # charged once, as the Critical: 100 - 30
+    assert manuscript_score([minor, critical])[1]["logical_support"]["score"] == 0
 
 
 @pytest.mark.parametrize("rating, adjacent, shown", [(0.4, True, 1), (0.6, True, 0), (0.4, False, 0)])
-def test_a_linking_sentence_is_advised_only_for_a_loose_neighbour_link_which_costs_3_points(rating, adjacent, shown):
+def test_a_linking_sentence_is_advised_only_for_a_weak_neighbour_link_which_keeps_its_rating(rating, adjacent, shown):
     pair = dict(pair_for_score("None", "none", overall=rating), adjacent=adjacent, index_a=0, index_b=1, pair_score=rating,
                 explanation={"severity": "None", "highlighted_inconsistencies": [], "recommendations": [], "reference_list": [],
                              "bridges": [{"section": "S1", "placement": "end", "sentence": "This connects the two."}]})
     _, recommendations = flatten_explanations([pair])
     assert len(recommendations) == shown
-    assert all(item["severity"] == "Suggestion" and "Logical Support loses 3 points" in item["why_it_matters"] for item in recommendations)
-    # scoring-2026-11-30.3: a missing link costs Logical Support 3 points (97), so the overall is 99.25, shown as 99
-    assert manuscript_score([pair])[0] == (99.0 if shown else 100.0)
+    assert all(item["severity"] == "Suggestion" and "rated below 50% lose points" in item["why_it_matters"] for item in recommendations)
+    # scoring-2026-12-01.2: every area rated 0.4 keeps 0.4 of its one check, so the overall is 40
+    assert manuscript_score([pair])[0] == (40.0 if shown else 100.0)
 
 
 def test_a_typed_contents_page_is_not_read_as_sections():

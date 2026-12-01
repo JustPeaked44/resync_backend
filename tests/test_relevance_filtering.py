@@ -77,7 +77,7 @@ def test_a_real_objectives_conclusion_contradiction_is_still_flagged_and_capped(
     finding(pair, "Critical", "objectives_alignment", "This study aims to determine the effect of tutoring on reading scores.",
             "This study concludes that tutoring has no relation to attendance.")
     score, breakdown = manuscript_score([pair])
-    assert pair["severity"] == "Critical" and breakdown["context_alignment"]["score"] == 70.0 and score <= 69.0
+    assert pair["severity"] == "Critical" and breakdown["context_alignment"]["score"] == 0.0 and score <= 69.0   # its one check earns 0
 
 
 # 6. a methodology mismatch
@@ -88,7 +88,7 @@ def test_a_genuine_methodology_mismatch_still_costs_operational_alignment():
     finding(pair, "Moderate", "methodology_fit", "Data were gathered through a survey questionnaire.",
             "The interviews with ten teachers revealed three themes.")
     score, breakdown = manuscript_score([pair])
-    assert breakdown["operational_alignment"]["score"] == 85.0 and score <= 84.0
+    assert breakdown["operational_alignment"]["score"] == 25.0 and score <= 84.0   # its one check keeps 0.25
 
 
 # 7. a numeric disagreement
@@ -110,7 +110,7 @@ def test_a_pair_with_prose_and_captions_is_still_checked_for_a_missing_link():
     assert link_expected(pair)                                    # the check is not skipped because of the table description
     _, breakdown = manuscript_score([pair])
     assert pair["score_trace"]["checks"]["logical_support"]["rule"] == "loose_link"
-    assert breakdown["logical_support"]["score"] == 97.0          # a missing link between the two parts' prose still costs 3
+    assert breakdown["logical_support"]["score"] == 30.0          # a weak link between the two parts' prose keeps its rating (0.3)
 
 
 # 9. nothing to judge
@@ -136,7 +136,7 @@ def test_the_same_problem_found_by_two_pairs_is_charged_once():
     second["explanation"]["highlighted_inconsistencies"] = second["explanation"]["highlighted_inconsistencies"][:1]
     first["explanation"]["highlighted_inconsistencies"] = first["explanation"]["highlighted_inconsistencies"][:1]
     _, breakdown = manuscript_score([first, second])
-    assert breakdown["operational_alignment"]["score"] == 85.0   # 100 - 15 once, not 70
+    assert breakdown["operational_alignment"]["score"] == 25.0   # one check at 0.25: the second pair is the same issue, not counted
 
 
 def test_a_results_sentence_about_a_table_is_never_filtered():

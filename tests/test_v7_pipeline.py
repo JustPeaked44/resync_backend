@@ -190,8 +190,7 @@ def test_scan_contract_and_persistence_with_fakes(assembled_scan):
         {"name": "Results", "text": sections["Results"]}]
     assert [{"name": s["name"], "text": s["text"]} for s in payload["manuscript_sections"]] == [
         {"name": s["name"], "text": s["text"]} for s in captured["ml_sections"]]
-    assert payload["result_version"] == "v7" and payload["overall_coherence_score"] == 84.0  # the one pair has a Moderate Logical Support contradiction (100 - 15); Numeric is N/A: (100 + 100 + 85) / 3 = 95, capped at 84
-    assert payload["score_breakdown"]["band"] == "Solid"   # 84: capped by the Moderate finding, in the Solid band
+    assert payload["result_version"] == "v7" and payload["overall_coherence_score"] == 25.0  # results with no method part: Moderate in three areas, each keeping 0.25 of its one check (12-01.2); Numeric is N/A
     assert payload["score_breakdown"]["dimensions"] == {
         "objectives_alignment": 0.7, "methodology_fit": 0.8,
         "numeric_consistency": None, "claim_support": 0.5}
@@ -208,7 +207,7 @@ def test_scan_contract_and_persistence_with_fakes(assembled_scan):
     assert payload["ai_synthesis"]["summary"] == "The texts correlate partly."
     assert payload["ai_synthesis"]["strongest_pair"]["score"] == 66.67
     assert payload["ai_synthesis"]["strongest_pair"]["overall_coherence"] == 0.6
-    assert captured["save"]["coherence_score"] == 84.0
+    assert captured["save"]["coherence_score"] == 25.0
     assert captured["save"]["inconsistencies"][0]["inconsistency_id"] == payload["inconsistencies"][0]["inconsistency_id"]
 
 

@@ -42,7 +42,7 @@ def test_every_point_lost_has_a_recommendation():
     deductions = [d for entry in breakdown.values() for d in entry["deductions"]]
     assert len(recommendations) == 1 and len(deductions) == 1
     assert (deductions[0]["section_a"], deductions[0]["section_b"]) == (recommendations[0]["section_a"], recommendations[0]["section_b"])
-    assert breakdown["logical_support"]["score"] == 95.0
+    assert breakdown["logical_support"]["score"] == 75.0   # (0.5 + 1) / 2 checks
     assert flow[1]["severity"] == "None" and flow[1]["advice_filtered"] == "Minor"
     assert flow[1]["score_trace"]["checks"]["logical_support"]["rule"] == "advice_filtered"
     assert all(f["pair_order"] == flow[0]["order"] for f in findings)   # the filtered problem is not listed as a finding either
@@ -68,4 +68,4 @@ def test_a_shown_problem_still_costs_its_points():
     minor(flow[0], REAL)
     _, recommendations = flatten_explanations(flow, sections)
     _, breakdown = manuscript_score(flow)
-    assert len(recommendations) == 1 and breakdown["logical_support"]["score"] == 95.0
+    assert len(recommendations) == 1 and breakdown["logical_support"]["score"] == 50.0   # one check at 0.5

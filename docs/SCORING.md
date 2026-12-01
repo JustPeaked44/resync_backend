@@ -803,3 +803,22 @@ Now the grade is tied to what is shown (`flatten_explanations`):
 
 So "Where points were lost" and "To fix" always list the same problems (missing links excepted: each charged missing link has its
 own linking-sentence card).
+
+## 32. Points over checks again; weak neighbours lose points in every area (`scoring-2026-12-01.2`)
+
+Owner decision 2026-12-01: with a fixed cost per quoted problem (sections 24-31), an area with nothing quoted always showed 100. The
+area score is points earned / checks counted again, as in `scoring-2026-11-29.6` (sections 10-12): a check earns 1 point when the parts
+agree, Minor 0.5, Moderate 0.25, Critical 0; far-apart pairs with the same two roles are one check at their lowest result; the overall
+is the average of the areas, capped at 69 (Critical) and 84 (Moderate). The fixed-cost rules are kept on branch
+`scoring/fixed-cost-2026-12-01`.
+
+A neighbouring pair the model rates below 0.5 for an area, with nothing quoted, is weakly connected there and that check earns its
+rating (at most 0.5), in every area, Evidence Consistency included where both parts hold figures (the rule of 3031d10, 2026-11-25).
+It is charged once, through its ratings: there is no separate missing-link cost. A part after a standalone Abstract and a
+design-description part are never asked to link (sections 24 and 30). Each weak pair has a card in "To fix" naming the weak areas.
+
+Kept from the later rules: what is compared and read (sections 25-30) and "every point lost has a card" (section 31). "Where points
+were lost" shows each loss by its severity (Critical, Moderate, Minor, Weak link), not its points.
+
+Paper 11 (section 10) now: Context 95.71, Operational 87.97, Evidence 100, Logical 95.51; uncapped 95, capped at 69 by the Critical
+finding in P2. On 19 saved scans, areas at 100 went from 28 of 75 to 12 (from 18 of 57 to 3 outside Evidence Consistency).
