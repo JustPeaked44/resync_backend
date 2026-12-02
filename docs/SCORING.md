@@ -1,8 +1,8 @@
 # How Resync scores a manuscript
 
-Scoring version: `scoring-2026-12-02.3` (stored in every report as `scoring.scoring_version`, and shown in the score explanation and in the PDF).
+Scoring version: `scoring-2026-12-02.4` (stored in every report as `scoring.scoring_version`, and shown in the score explanation and in the PDF).
 
-The newest rules are in the last sections (32 onward); where an earlier section disagrees with them, the newest one applies.
+The newest rules are in the last sections (32 onward; the credits a check can earn are in section 36); where an earlier section disagrees with them, the newest one applies.
 
 A report keeps the rules it was scored with. A report made with older rules says so ("Newer rules exist: scan again to use them"), so its numbers are never mistaken for the current rules. Bump `SCORING_VERSION` in `services/v7_scan.py` and `CURRENT_SCORING_VERSION` in the frontend (`src/screens/results/traceability.ts`) together on every rule change.
 
@@ -20,6 +20,7 @@ A report keeps the rules it was scored with. A report made with older rules says
 | `scoring-2026-11-29.9` | **Two fixed-rule checks:** a number written in words and digits that differ, and an effect claimed in a correlational study. See section 21. |
 | `scoring-2026-11-30` | **Area = 100 minus a fixed cost per verified problem** (Critical 30, Moderate 15, Minor 5), whatever the length of the paper. A result called significant with p above 0.05 is found. "Table 2 shows..." paragraphs are read again. See section 22. |
 | `scoring-2026-11-30.2` | **Objective-first check**, the **AI's own area** for its findings, a finding the recheck misses is **lowered, not dropped**, near-exact quotes stand, and every recommendation says **where it came from**. See section 23. |
+| `scoring-2026-12-02.4` | **A check earns only 1.0, 0.5, 0.25 or 0.0.** A weak link, an unfinished AI review and an unconfirmed subject earn the nearest of 0.5, 0.25 and 0.0 to the model's rating, not the rating itself. See section 36. |
 The code is `manuscript_score`, `_check`, `enforce_severity`, `score_cap` and `scoring_summary` in `services/v7_scan.py`.
 How the pairs are chosen is in [PAIRING.md](PAIRING.md).
 
@@ -57,10 +58,10 @@ A check that is not counted neither lowers nor raises the score.
 | `contradiction` | Critical 0, Moderate 0.25, Minor 0.5 | The AI quoted an inconsistency **in this category**. |
 | `pass_reviewed` | 1 | The AI reviewed the pair and found nothing it could quote in this category. |
 | `pass_model` | 1 | The model rated the pair 0.95 or more, so it counts as consistent without an AI review. |
-| `loose_link` | −3 points of Logical Support (section 24) | Two neighbouring sections loosely linked **as a whole** (overall rating below 0.5), with no transition between them, and the AI found nothing to quote. Recorded in Logical Support only; at most 3 are charged; never after a standalone Abstract. A linking sentence to add is suggested. (Sections 19-20: earlier it cost half a point, then nothing.) |
+| `loose_link` | The nearest of 0.5 / 0.25 / 0.0 to the model's rating, in every area (section 36; before: −3 points of Logical Support, section 24) | Two neighbouring sections loosely linked **as a whole** (overall rating below 0.5), with no transition between them, and the AI found nothing to quote. Recorded in Logical Support only; at most 3 are charged; never after a standalone Abstract. A linking sentence to add is suggested. (Sections 19-20: earlier it cost half a point, then nothing.) |
 | `no_figure_conflict` | 1 | Both sections hold figures, but not where the model reads. The headcount comparison, the AI review and the whole-paper check found no conflicting figures. |
-| `ai_failed` | 1 at a rating of 0.5 or more, otherwise the rating | The AI review did not finish. |
-| `subject_not_checked` | The rating | The AI cleared a neighbouring pair rated below 0.30 overall, but the check that both sections are about the same study did not answer. Without this rule, unrelated text that has nothing to contradict would score 100. |
+| `ai_failed` | 1 at a rating of 0.5 or more, otherwise the nearest of 0.5 / 0.25 / 0.0 to the rating (section 36) | The AI review did not finish. |
+| `subject_not_checked` | The nearest of 0.5 / 0.25 / 0.0 to the rating (section 36) | The AI cleared a neighbouring pair rated below 0.30 overall, but the check that both sections are about the same study did not answer. Without this rule, unrelated text that has nothing to contradict would score 100. |
 
 **A Critical contradiction never spills over.** It costs points only in the category it was charged to (plus any category the AI says the same quote also breaks, `also_failed`). The pair's other categories are judged on their own.
 
@@ -884,6 +885,31 @@ known ("General Objective", "Hypotheses", "Respondents", "Key Informants", "Emer
 
 The report no longer lists "Objective Pairs" apart: they are shown in Cross-Section Pairs, objective first. Nothing about how
 they are scored changed.
+
+## 36. A check earns only 1.0, 0.5, 0.25 or 0.0 (`scoring-2026-12-02.4`, owner decision 2026-12-02)
+
+Before, a check that rested on the model's rating earned the rating itself: a weak link rated 37% earned 0.37, one rated 30% earned
+0.30. The formula shown on each card then held values that are not in the rulebook. Now every check earns one of four credits:
+
+| Credit | When |
+|---|---|
+| 1.0 | Perfect: the parts agree (the AI found nothing to quote, or the model rated the pair 0.95 or more). |
+| 0.5 | Minor: a small quoted difference. A weak link, unfinished review or unconfirmed subject whose rating is 0.375 up to 0.5. |
+| 0.25 | Moderate: a quoted mismatch. A weak link, unfinished review or unconfirmed subject whose rating is 0.125 up to 0.375. |
+| 0.0 | Critical: a serious quoted contradiction. A weak link, unfinished review or unconfirmed subject whose rating is under 0.125. |
+
+`rating_credit` in `services/v7_scan.py` is the one place a rating becomes a credit: the nearest of 0.5, 0.25 and 0.0 (a tie goes
+to the lower credit). It applies to the three rules that rest on a rating: `loose_link`, `ai_failed` (rating under 0.5) and
+`subject_not_checked`. A rating of 0.5 or more still passes with 1.0 and never comes here. Graded contradictions are unchanged.
+
+An area is still the points earned out of the checks counted, so a weak link now costs about a half, three quarters or the whole of
+its share (a rating of 0.4, 0.3 or 0.1) instead of a share that moved with every thousandth of the rating. Papers with weak links
+score slightly differently: a link rated 0.45 earns 0.5 instead of 0.45, and one rated 0.30 earns 0.25 instead of 0.30. A report
+keeps the rules it was scored with.
+
+On the real paper 11 (13 pairs), the three weak links of P13 were rated 0.4169, 0.4356 and 0.442; each now earns 0.5. The areas
+move from 95.71 / 87.97 / 100 / 95.51 to 96.15 / 88.46 / 100 / 96.15, what P13 cost the overall score from 3.28 to 2.88, and the
+overall stays 95. The paper 11 examples in sections 11 and 32 are the figures of the version they describe.
 
 ## Template uploads (not part of the score)
 

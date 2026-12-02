@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from services.v7_scan import manuscript_score, overall_from, score_cap, scoring_summary
+from services.v7_scan import manuscript_score, overall_from, rating_credit, score_cap, scoring_summary
 
 KEYS = ("overall_coherence", "objectives_alignment", "methodology_fit", "numeric_consistency", "claim_support")
 AREAS = ("context_alignment", "operational_alignment", "evidence_consistency", "logical_support")
@@ -33,7 +33,7 @@ def test_every_check_earning_its_full_point_scores_100():
 
 
 def test_points_per_grade():
-    """1 for no issue, 0.5 Minor, 0.25 Moderate, 0 Critical; a weakly connected area keeps its rating (at most 0.5)."""
+    """1 for no issue, 0.5 Minor, 0.25 Moderate, 0 Critical; a weakly connected area earns the nearest of 0.5, 0.25 and 0.0 to its rating (scoring-2026-12-02.4)."""
     for severity, credit in (("Minor", 0.5), ("Moderate", 0.25), ("Critical", 0.0)):
         flow = [pair(1, 0, 1, severity=severity, dimension="claim_support")]
         manuscript_score(flow)
@@ -43,7 +43,24 @@ def test_points_per_grade():
     checks = loose[0]["score_trace"]["checks"]
     # scoring-2026-12-01.2 (the rule of 3031d10): every weak area loses points, Evidence Consistency included
     assert {check["rule"] for check in checks.values()} == {"loose_link"}
-    assert {check["credit"] for check in checks.values()} == {0.4}
+    assert {check["credit"] for check in checks.values()} == {0.5}    # rated 0.4: the nearest of the four credits is 0.5
+
+
+@pytest.mark.parametrize("rating, credit", [(0.0, 0.0), (0.1, 0.0), (0.124, 0.0), (0.125, 0.25), (0.3, 0.25), (0.374, 0.25),
+                                            (0.375, 0.5), (0.45, 0.5), (0.499, 0.5)])
+def test_a_rating_becomes_the_nearest_of_the_credits_the_rules_name(rating, credit):
+    """scoring-2026-12-02.4 (owner decision 2026-12-02): a weak link, an unfinished review or an unconfirmed subject earns 0.5, 0.25 or 0.0."""
+    assert rating_credit(rating) == credit
+
+
+def test_every_check_of_a_real_paper_earns_one_of_the_four_credits():
+    flow = copy.deepcopy(json.loads(FIXTURE.read_text(encoding="utf-8"))["pairs"])
+    manuscript_score(flow)
+    credits = {c["credit"] for p in flow for c in p["score_trace"]["checks"].values() if c["counted"]}
+    assert credits <= {1.0, 0.5, 0.25, 0.0}
+    mixed = [pair(1, 0, 1, rating=0.3), pair(2, 1, 2, rating=0.45), pair(3, 2, 3, rating=0.05, severity=None, dimension=None)]
+    manuscript_score(mixed)
+    assert {c["credit"] for p in mixed for c in p["score_trace"]["checks"].values() if c["counted"]} <= {1.0, 0.5, 0.25, 0.0}
 
 
 def test_a_weak_area_costs_in_that_area_only():
@@ -53,7 +70,7 @@ def test_a_weak_area_costs_in_that_area_only():
     one_area["scores"]["methodology_fit"] = 0.45
     manuscript_score([one_area])
     checks = one_area["score_trace"]["checks"]
-    assert (checks["operational_alignment"]["rule"], checks["operational_alignment"]["credit"]) == ("loose_link", 0.45)
+    assert (checks["operational_alignment"]["rule"], checks["operational_alignment"]["credit"]) == ("loose_link", 0.5)
     assert all(c["credit"] == 1.0 for name, c in checks.items() if name != "operational_alignment")
 
 
@@ -136,10 +153,10 @@ def test_missing_and_inapplicable_areas_leave_the_denominator():
     assert no_figures["score_trace"]["checks"]["evidence_consistency"]["status"] == "not_applicable"
     assert all(c["status"] == "insufficient_evidence" and not c["counted"] for c in not_rated["score_trace"]["checks"].values())
     assert unfinished["score_trace"]["checks"]["context_alignment"] == {**unfinished["score_trace"]["checks"]["context_alignment"],
-                                                                      "status": "ai_failed", "credit": 0.4, "counted": True}
+                                                                      "status": "ai_failed", "credit": 0.5, "counted": True}
     assert breakdown["context_alignment"]["items"] == 2                  # P1 and P3 only
-    assert breakdown["context_alignment"]["score"] == 70.0               # (1 + 0.4) / 2
-    assert breakdown["evidence_consistency"]["items"] == 1 and breakdown["evidence_consistency"]["score"] == 40.0
+    assert breakdown["context_alignment"]["score"] == 75.0               # (1 + 0.5) / 2: rated 0.4, earns 0.5
+    assert breakdown["evidence_consistency"]["items"] == 1 and breakdown["evidence_consistency"]["score"] == 50.0
     assert breakdown["context_alignment"]["estimated"] == 1
 
 
@@ -195,7 +212,7 @@ def test_failures_say_why_points_were_lost():
     _, breakdown = manuscript_score(flow)
     reasons = {(f["order"], f["reason"]) for f in breakdown["context_alignment"]["failures"]}
     assert reasons == {(1, "contradiction"), (2, "loose_link"), (3, "estimate")}
-    assert scoring_summary(flow, breakdown)["scoring_version"] == "scoring-2026-12-02.3"
+    assert scoring_summary(flow, breakdown)["scoring_version"] == "scoring-2026-12-02.4"
 
 
 # ---- the real paper: 11_BAD_Operational_Alignment.docx (verdicts only, no manuscript text) -----------------------------
@@ -210,12 +227,12 @@ def test_paper_11_from_its_pairs_to_its_final_score():
     assert len(checks) == 52
     assert sum(not c["counted"] for c in checks) == 2
     assert sorted(c["credit"] for c in checks if c["counted"]).count(1.0) == 46
-    # P13 (Discussion -> Conclusion) is rated below 0.5 in three areas: each keeps its rating. P1 follows the Abstract, which is never
+    # P13 (Discussion -> Conclusion) is rated 0.4169, 0.4356 and 0.442 in three areas: each earns 0.5, the nearest credit (12-02.4). P1 follows the Abstract, which is never
     # asked to link to the next part (scoring-2026-11-30.3), so it costs nothing.
-    assert sorted(c["credit"] for c in checks if c["counted"] and 0 < c["credit"] < 1) == [0.4169, 0.4356, 0.442]
+    assert sorted(c["credit"] for c in checks if c["counted"] and 0 < c["credit"] < 1) == [0.5, 0.5, 0.5]
     assert sorted(c["credit"] for c in checks if c["counted"]).count(0.0) == 1      # P2 Operational: the Critical design conflict
     # areas: points earned / checks counted
-    expected = {"context_alignment": 95.71, "operational_alignment": 87.97, "evidence_consistency": 100.0, "logical_support": 95.51}
+    expected = {"context_alignment": 96.15, "operational_alignment": 88.46, "evidence_consistency": 100.0, "logical_support": 96.15}
     assert {name: entry["exact"] for name, entry in breakdown.items()} == expected
     assert {name: entry["score"] for name, entry in breakdown.items()} == {name: float(round(v)) for name, v in expected.items()}   # shown as whole numbers
     # each area = points earned / checks counted, recomputed here from the stored counts
@@ -223,7 +240,7 @@ def test_paper_11_from_its_pairs_to_its_final_score():
         assert math.isclose(entry["exact"], entry["points"]["earned"] / entry["points"]["total"] * 100, abs_tol=0.05)   # earned is stored to 2 decimals
         # the points every counted check adds up to exactly the area score
         assert math.isclose(sum(p["score_trace"]["checks"][name].get("category_points") or 0 for p in flow), entry["exact"], abs_tol=0.01)
-    assert uncapped(breakdown) == 95.0                                    # (95.71 + 87.97 + 100 + 95.51) / 4 = 94.80 -> 95
+    assert uncapped(breakdown) == 95.0                                    # whole areas 96, 88, 100, 96: 380 / 4 = 95 (the exact mean is 95.19)
     assert score == 95.0                                                 # no ceiling since scoring-2026-12-02.2
     assert scoring_summary(flow, breakdown)["score_cap"]["note"] == "Overall Score: 95% (the average of the areas, rounded up)"
     # what each pair cost the overall score adds up to 100 minus the exact (unrounded) average
@@ -235,7 +252,7 @@ def test_what_each_pair_of_paper_11_cost_matches_the_documented_numbers():
     flow = copy.deepcopy(json.loads(FIXTURE.read_text(encoding="utf-8"))["pairs"])
     manuscript_score(flow)
     cost = {p["order"]: round(p["score_trace"]["points_lost"], 2) for p in flow if p["score_trace"]["points_lost"]}
-    assert cost == {2: 1.92, 13: 3.28}                                   # docs/SCORING.md section 32
+    assert cost == {2: 1.92, 13: 2.88}                                   # docs/SCORING.md section 36 (3.28 before scoring-2026-12-02.4)
 
 
 # ---- the two formulas compared (owner decision 2026-11-29: Option A replaced the average of the two rates) ---------------
@@ -249,13 +266,13 @@ def test_paper_11_under_both_formulas_and_why_the_pooled_figure_is_not_the_score
     flow = copy.deepcopy(json.loads(FIXTURE.read_text(encoding="utf-8"))["pairs"])
     _, breakdown = manuscript_score(flow)
     previous = {name: round(previous_area(entry), 2) for name, entry in breakdown.items()}
-    assert previous == {"context_alignment": 95.33, "operational_alignment": 88.19, "evidence_consistency": 100.0, "logical_support": 95.17}
-    assert overall_from(list(previous.values())) == 95.0                  # the halves formula on the same checks
-    assert uncapped(breakdown) == 95.0                                    # Option A: 94.80 -> 95
+    assert previous == {"context_alignment": 95.83, "operational_alignment": 88.69, "evidence_consistency": 100.0, "logical_support": 95.83}
+    assert overall_from(list(previous.values())) == 96.0                  # the halves formula on the same checks: 95.09 -> 96
+    assert uncapped(breakdown) == 95.0                                    # Option A: whole areas 96, 88, 100, 96 -> 95
     # pooling all checks across areas weighs the Evidence area (11 checks) less than the others (13): not the score
     earned = sum(entry["points"]["earned"] for entry in breakdown.values())
     total = sum(entry["points"]["total"] for entry in breakdown.values())
-    assert (earned, total) == (47.3, 50)
+    assert (earned, total) == (47.5, 50)
 
 
 def test_the_two_formulas_differ_by_exactly_the_documented_amount():
@@ -281,7 +298,7 @@ def test_the_two_formulas_agree_exactly_when_there_are_as_many_neighbour_checks_
     _, breakdown = manuscript_score(flow)
     context = breakdown["context_alignment"]
     assert (context["flow"]["items"], context["cross"]["items"]) == (2, 2)
-    assert context["exact"] == round(previous_area(context), 2) == 72.5   # (0.4 + 1 + 1 + 0.5) / 4 = (0.7 + 0.75) / 2
+    assert context["exact"] == round(previous_area(context), 2) == 75.0   # (0.5 + 1 + 1 + 0.5) / 4 = (0.75 + 0.75) / 2
 
 
 def test_repeating_one_role_pair_never_changes_the_score():

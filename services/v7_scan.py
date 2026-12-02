@@ -30,9 +30,10 @@ CONTRADICTION_CREDIT = {"Critical": 0.0, "Moderate": 0.25, "Minor": 0.5}
 # with a fixed cost per quoted problem an area with nothing quoted always showed 100. The fixed cost (scoring-2026-11-30 to
 # 12-01.1) is kept on branch scoring/fixed-cost-2026-12-01.
 # A neighbouring pair the model rates below CHECK_PASS_AT for an area is weakly connected there, even when the AI quoted nothing: that
-# check earns its own rating (at most WEAK_LINK_CREDIT), in every area (the rule of 2026-11-25, 3031d10: "most papers and non-papers
-# scored 100"). It is charged once, through its ratings: there is no separate missing-link cost.
-WEAK_LINK_CREDIT = 0.5
+# check earns the credit nearest to its rating (rating_credit: 0.5, 0.25 or 0.0), in every area (the rule of 2026-11-25, 3031d10: "most
+# papers and non-papers scored 100"). It is charged once, through its ratings: there is no separate missing-link cost.
+# scoring-2026-12-02.4 (owner decision 2026-12-02): every check earns 1.0, 0.5, 0.25 or 0.0, never a credit in between.
+CREDIT_LEVELS = (0.0, 0.25, 0.5)   # what a check that is not perfect and not graded can earn
 # The area a missing transition is recorded in: Logical Support, how one part leads to the next. Recorded once, with a linking sentence.
 # A part with fewer words than this (a heading and one line before a table) cannot be judged for a missing link: there is not
 # enough text to tell whether a transition is missing, so it is never flagged or charged for one.
@@ -183,7 +184,7 @@ def whole_percent(value):
     exact = round(value, 6)   # 94.99999999 is float noise
     whole = float(math.floor(exact + 0.5))
     return min(whole, PERFECT_SHOWN_BELOW) if whole >= 100 and exact < 100 else whole
-SCORING_VERSION = "scoring-2026-12-02.3"   # more heading words are read for the parts that must agree. Bump on every rule change.
+SCORING_VERSION = "scoring-2026-12-02.4"   # a check rests on the model's rating only as 0.5, 0.25 or 0.0. Bump on every rule change.
 # History: scoring-2026-11-28 (statuses, rulebook, caps), scoring-2026-11-29 (review below 0.95, missing transition 0.5,
 # area = average of the neighbour rate and the far-apart rate), scoring-2026-11-29.2 (area = points / checks),
 # scoring-2026-11-29.3 (missing link = whole pair rated below 0.5, costs 0.5 in Context, Operational and Logical only),
@@ -212,7 +213,9 @@ SCORING_VERSION = "scoring-2026-12-02.3"   # more heading words are read for the
 # scoring-2026-11-30.9 (no missing link is asked of a part that describes a design artefact by its heading: user interface, use case,
 # ERD, data dictionary, database or network design, architecture, flowcharts; the pair is still reviewed for contradictions),
 # scoring-2026-12-02.3 (other wording is read for the objective or purpose, methodology, results, discussion and conclusion when
-# the paper has no usual heading for that part, so those parts are paired too; services/parser.OTHER_WORDING).
+# the paper has no usual heading for that part, so those parts are paired too; services/parser.OTHER_WORDING),
+# scoring-2026-12-02.4 (a weak link, an unfinished AI review and an unconfirmed subject earn the nearest of 0.5, 0.25 and 0.0 instead of
+# the model's rating, so every check earns 1.0, 0.5, 0.25 or 0.0; rating_credit).
 GRADED = ("Critical", "Moderate", "Minor")
 
 # What each grade means. A grade is decided by what the AI can QUOTE from the paper, never by the model's rating band.
@@ -257,6 +260,13 @@ CHECK_STATUSES = {
 }
 
 
+def rating_credit(rating):
+    """The credit a check earns when it rests on the model's rating (a weak link, a check the AI did not finish, a pair not confirmed to
+    be about the same study): the nearest of 0.5, 0.25 and 0.0, so a check only ever earns 1.0, 0.5, 0.25 or 0.0 (scoring-2026-12-02.4).
+    Under 0.125 is 0.0, from 0.125 to under 0.375 is 0.25, from 0.375 up is 0.5. A rating of 0.5 or more passes and never comes here."""
+    return 0.0 if rating < 0.125 else 0.25 if rating < 0.375 else 0.5
+
+
 def _check(pair, key, neighbors):
     """(status, rule, credit, severity charged) for one pair judged for one category."""
     if pair.get("advice_filtered"):
@@ -278,7 +288,7 @@ def _check(pair, key, neighbors):
     if severity is None:   # no AI verdict: only the model's rating is left
         if not model_rated:
             return "insufficient_evidence", "no_rating", None, None
-        return "ai_failed", "ai_failed", 1.0 if rating >= CHECK_PASS_AT else max(0.0, rating), None
+        return "ai_failed", "ai_failed", 1.0 if rating >= CHECK_PASS_AT else rating_credit(rating), None
     if not model_rated:
         return "evaluated", "no_figure_conflict", 1.0, None
     overall = pair["scores"].get("overall_coherence")
@@ -288,11 +298,11 @@ def _check(pair, key, neighbors):
         # to rate, so the AI review's verdict stands for it instead (scoring-2026-11-29.5).
         # So unrelated text the AI cleared (nothing to contradict) cannot score 100: a pair rated below SUBJECT_CHECK_BELOW overall (the
         # pairs the subject check asks about) earns its point only once that check confirmed both sections are about the same study.
-        return "ai_failed", "subject_not_checked", max(0.0, rating), None
+        return "ai_failed", "subject_not_checked", rating_credit(rating), None
     if neighbors and rating < CHECK_PASS_AT and link_expected(pair):
         # Weakly connected in this area: the model rated it below CHECK_PASS_AT and the AI quoted nothing (scoring-2026-12-01.2, from
-        # 3031d10). It earns its rating, at most WEAK_LINK_CREDIT, in every area, Evidence Consistency included.
-        return "evaluated", "loose_link", max(0.0, min(WEAK_LINK_CREDIT, rating)), None
+        # 3031d10). It earns the credit nearest to its rating (0.5, 0.25 or 0.0), in every area, Evidence Consistency included.
+        return "evaluated", "loose_link", rating_credit(rating), None
     if not pair.get("explanation"):
         return "evaluated", "pass_model", 1.0, None
     return "evaluated", "pass_reviewed", 1.0, None
@@ -307,7 +317,7 @@ def manuscript_score(pairs, transitions=None):
 
     Points are lost to an inconsistency the AI could quote, graded by SEVERITY_RULEBOOK, and only in the category it was
     charged to: a Critical contradiction never spills over into the pair's other categories. A neighbouring pair the model rates
-    below CHECK_PASS_AT for a category, with nothing quoted, is weakly connected there and earns its rating (at most WEAK_LINK_CREDIT),
+    below CHECK_PASS_AT for a category, with nothing quoted, is weakly connected there and earns the credit nearest to its rating (0.5, 0.25 or 0.0),
     in every category, with a card asking to link the two parts (scoring-2026-12-01.2). A pair the AI could not review falls back to the
     model's rating and is counted in `estimated`.
 

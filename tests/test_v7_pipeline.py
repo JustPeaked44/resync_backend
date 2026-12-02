@@ -325,8 +325,8 @@ def test_analyze_v7_uses_same_four_part_contract(monkeypatch):
         {"name": "B", "text": "Results reached 78% among the participants."}])
     result = asyncio.run(main.analyze_v7(request, user_id="user"))
     assert result["result_version"] == "v7"
-    assert result["manuscript_score"] == 78.0   # explain_flow is faked, so the pair is unreviewed and the model rating decides: only numeric (rated 0.1) fails and keeps 10%
-    assert result["dimension_breakdown"]["evidence_consistency"]["score"] == 10.0   # loose link keeps its own rating (0.1)
+    assert result["manuscript_score"] == 75.0   # explain_flow is faked, so the pair is unreviewed and the model rating decides: only numeric (rated 0.1) fails and earns 0.0
+    assert result["dimension_breakdown"]["evidence_consistency"]["score"] == 0.0   # a rating of 0.1 is under 0.125, so the check earns 0.0
     assert result["dimensions"] == {"objectives_alignment": 1.0, "methodology_fit": 0.5,
                                     "numeric_consistency": 0.1, "claim_support": 0.75}
     assert set(result["dimension_weights"].values()) == {0.25}

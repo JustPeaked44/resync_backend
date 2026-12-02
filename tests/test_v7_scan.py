@@ -193,7 +193,7 @@ def test_a_loose_link_is_a_minor_issue_and_a_pair_the_ai_never_judged_keeps_its_
     _, breakdown = manuscript_score([neighbor, far, far_unreviewed])
     context = breakdown["context_alignment"]
     assert (context["items"], context["passed"]) == (3, 1)
-    assert [(f["order"], f["rule"], f["credit"]) for f in context["failures"]] == [(1, "loose_link", 0.4), (3, "ai_failed", 0.4)]   # keeps its rating (12-01.2)
+    assert [(f["order"], f["rule"], f["credit"]) for f in context["failures"]] == [(1, "loose_link", 0.5), (3, "ai_failed", 0.5)]   # rated 0.4: the nearest credit is 0.5 (12-02.4)
     assert neighbor["score_trace"]["checks"]["context_alignment"]["rule"] == "loose_link"
     assert far_unreviewed["score_trace"]["checks"]["context_alignment"]["status"] == "ai_failed" and context["estimated"] == 1
 
@@ -225,10 +225,10 @@ def test_the_ai_reviews_own_grade_decides_the_contradiction_checks(monkeypatch):
     assert flow[1]["explanation"]["severity_rule"].startswith("Critical:")
     score, breakdown = manuscript_score(flow)
     logical = breakdown["logical_support"]
-    assert (logical["items"], logical["passed"], logical["issues"]) == (4, 0, 3)   # three contradictions and the weak link (0.3)
-    # a contradiction in claims never spills over; the weak pairs (0.2 and 0.3) keep their ratings in every area (12-01.2)
+    assert (logical["items"], logical["passed"], logical["issues"]) == (4, 0, 3)   # three contradictions and the weak link (0.3, earns 0.25)
+    # a contradiction in claims never spills over; the weak pairs (rated 0.2 and 0.3) both earn 0.25 in every area (12-02.4)
     context = breakdown["context_alignment"]
-    assert [(f["order"], f["rule"], f["credit"]) for f in context["failures"]] == [(1, "loose_link", 0.2), (4, "loose_link", 0.3)]
+    assert [(f["order"], f["rule"], f["credit"]) for f in context["failures"]] == [(1, "loose_link", 0.25), (4, "loose_link", 0.25)]
 
 
 def test_failed_reviews_get_a_second_one_at_a_time_pass(monkeypatch):
@@ -435,11 +435,11 @@ def test_every_counted_check_weighs_the_same_so_many_far_apart_groups_can_dilute
     easy_far = [dict(pair_for_score("None", "none", order=n, overall=0.6), adjacent=False) for n in range(4, 14)]   # ten far pairs that pass
     score, breakdown = manuscript_score(weak_flow + easy_far)
     context = breakdown["context_alignment"]
-    assert (context["flow"], context["cross"]) == ({"items": 3, "passed": 0, "credit": 1.2},
+    assert (context["flow"], context["cross"]) == ({"items": 3, "passed": 0, "credit": 1.5},
                                                    {"items": 10, "passed": 10, "credit": 10.0, "pairs": 10, "groups": 10})
     assert (context["items"], context["passed"]) == (13, 10)
-    assert context["exact"] == round((1.2 + 10) / 13 * 100, 2) == 86.15   # 11.2 points / 13 checks (the old halves gave 70)
-    assert context["score"] == 86.0 and score == 86.0   # whole areas (12-01.3): the overall is worked out from 86, not 86.15
+    assert context["exact"] == round((1.5 + 10) / 13 * 100, 2) == 88.46   # 11.5 points / 13 checks (the old halves gave 75)
+    assert context["score"] == 88.0 and score == 88.0   # whole areas (12-01.3): the overall is worked out from 88, not 88.46
     only_cross = [dict(pair_for_score("None", "none", order=1, overall=0.6), adjacent=False)]
     assert manuscript_score(only_cross)[1]["context_alignment"]["score"] == 100.0                    # a single kind of check stands alone
 
@@ -449,9 +449,9 @@ def test_a_category_with_fewer_than_three_checks_is_marked_limited():
     far = [dict(pair_for_score("None", "none", order=n, overall=0.6), adjacent=False) for n in (3, 4, 5)]
     category = manuscript_score(one_miss_of_two + far)[1]["context_alignment"]
     assert (category["flow"]["items"], category["cross"]["items"]) == (2, 3) and category["basis"] == "points_over_checks"
-    assert category["score"] == 88.0 and category["limited"] is False   # (0.4 + 1 + 3) / 5 checks; five checks are enough
+    assert category["score"] == 90.0 and category["limited"] is False   # (0.5 + 1 + 3) / 5 checks; five checks are enough
     few = manuscript_score(one_miss_of_two)[1]["context_alignment"]
-    assert few["score"] == 70.0 and few["limited"] is True              # (0.4 + 1) / 2: one check moves this a lot
+    assert few["score"] == 75.0 and few["limited"] is True              # (0.5 + 1) / 2: one check moves this a lot
 
 
 def test_a_category_with_only_one_kind_of_check_uses_that_kind_alone():
@@ -605,16 +605,16 @@ def test_an_ai_cleared_neighbor_far_below_the_pass_mark_needs_the_subject_check_
     weak = pair_for_score("None", "none", order=2, overall=0.4)
     far = dict(pair_for_score("None", "none", order=3, overall=0.15), adjacent=False)
     context = manuscript_score([unrelated, weak, far])[1]["context_alignment"]
-    assert [(f["order"], f["rule"], f["credit"]) for f in context["failures"]] == [(1, "subject_not_checked", 0.15), (2, "loose_link", 0.4)]
+    assert [(f["order"], f["rule"], f["credit"]) for f in context["failures"]] == [(1, "subject_not_checked", 0.25), (2, "loose_link", 0.5)]
     assert context["passed"] == 1
     checked = dict(unrelated, subject_checked=True)   # the AI confirmed one study: now it is an ordinary weak link, keeping its rating
     failures = manuscript_score([checked, weak, far])[1]["context_alignment"]["failures"]
-    assert [(f["order"], f["rule"], f["credit"]) for f in failures] == [(1, "loose_link", 0.15), (2, "loose_link", 0.4)]
+    assert [(f["order"], f["rule"], f["credit"]) for f in failures] == [(1, "loose_link", 0.25), (2, "loose_link", 0.5)]
 
 
 def test_a_document_of_unrelated_sections_scores_low_instead_of_100():
     bogus = [pair_for_score("None", "none", order=n, overall=0.15) for n in range(1, 6)]
-    assert manuscript_score(bogus)[0] == 15.0   # the subject check never confirmed one study, so the model's low rating stands
+    assert manuscript_score(bogus)[0] == 25.0   # the subject check never confirmed one study, so each check earns the credit nearest to its low rating (0.15 -> 0.25)
 
 
 def test_the_scan_log_says_how_the_pairs_were_graded_and_how_much_advice_was_kept(monkeypatch, caplog):
@@ -699,8 +699,8 @@ def test_a_linking_sentence_is_advised_only_for_a_weak_neighbour_link_which_keep
     _, recommendations = flatten_explanations([pair])
     assert len(recommendations) == shown
     assert all(item["severity"] == "Suggestion" and "rated below 50% lose points" in item["why_it_matters"] for item in recommendations)
-    # scoring-2026-12-01.2: every area rated 0.4 keeps 0.4 of its one check, so the overall is 40
-    assert manuscript_score([pair])[0] == (40.0 if shown else 100.0)
+    # scoring-2026-12-02.4: every area rated 0.4 earns 0.5 of its one check, so the overall is 50
+    assert manuscript_score([pair])[0] == (50.0 if shown else 100.0)
 
 
 def test_a_typed_contents_page_is_not_read_as_sections():

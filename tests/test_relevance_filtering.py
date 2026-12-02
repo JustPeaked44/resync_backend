@@ -110,7 +110,7 @@ def test_a_pair_with_prose_and_captions_is_still_checked_for_a_missing_link():
     assert link_expected(pair)                                    # the check is not skipped because of the table description
     _, breakdown = manuscript_score([pair])
     assert pair["score_trace"]["checks"]["logical_support"]["rule"] == "loose_link"
-    assert breakdown["logical_support"]["score"] == 30.0          # a weak link between the two parts' prose keeps its rating (0.3)
+    assert breakdown["logical_support"]["score"] == 25.0          # a weak link between the two parts' prose (rated 0.3) earns 0.25
 
 
 # 9. nothing to judge
