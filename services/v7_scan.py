@@ -184,7 +184,7 @@ def whole_percent(value):
     exact = round(value, 6)   # 94.99999999 is float noise
     whole = float(math.floor(exact + 0.5))
     return min(whole, PERFECT_SHOWN_BELOW) if whole >= 100 and exact < 100 else whole
-SCORING_VERSION = "scoring-2026-12-02.4"   # a check rests on the model's rating only as 0.5, 0.25 or 0.0. Bump on every rule change.
+SCORING_VERSION = "scoring-2026-12-02.5"   # no advice under a description, table or diagram part. Bump on every rule change.
 # History: scoring-2026-11-28 (statuses, rulebook, caps), scoring-2026-11-29 (review below 0.95, missing transition 0.5,
 # area = average of the neighbour rate and the far-apart rate), scoring-2026-11-29.2 (area = points / checks),
 # scoring-2026-11-29.3 (missing link = whole pair rated below 0.5, costs 0.5 in Context, Operational and Logical only),
@@ -215,7 +215,9 @@ SCORING_VERSION = "scoring-2026-12-02.4"   # a check rests on the model's rating
 # scoring-2026-12-02.3 (other wording is read for the objective or purpose, methodology, results, discussion and conclusion when
 # the paper has no usual heading for that part, so those parts are paired too; services/parser.OTHER_WORDING),
 # scoring-2026-12-02.4 (a weak link, an unfinished AI review and an unconfirmed subject earn the nearest of 0.5, 0.25 and 0.0 instead of
-# the model's rating, so every check earns 1.0, 0.5, 0.25 or 0.0; rating_credit).
+# the model's rating, so every check earns 1.0, 0.5, 0.25 or 0.0; rating_credit),
+# scoring-2026-12-02.5 (no advice, and no linking sentence, under a part headed as a description, table, diagram, figure, chart, matrix or
+# screenshot, or on a "Description:" entry; under_supporting_part).
 GRADED = ("Critical", "Moderate", "Minor")
 
 # What each grade means. A grade is decided by what the AI can QUOTE from the paper, never by the model's rating band.
@@ -1900,6 +1902,20 @@ DESIGN_PART = re.compile(r"(?i)\b(?:user interface|interface design|ui design|ui
                          r"data ?flow diagram|dfd|entity relationship|erd|data dictionary|database (?:design|schema)|"
                          r"network (?:design|model|topology|diagram|architecture)|system architecture|architecture diagram|"
                          r"architectural design|functional decomposition|flowcharts?|context diagram|site ?map)\b")
+# A part that only describes or shows something: a description, a table, a diagram, a figure, a chart, a matrix or a screenshot, judged by
+# its heading (scoring-2026-12-02.5, owner decision 2026-12-02). Its text is supporting material, not an argument to rewrite, so no advice is given
+# under it and no linking sentence is asked for next to it. "Description of the Respondents" is not one: the word must end the heading.
+SUPPORTING_PART = re.compile(r"(?i)^\s*(?:(?:table|figure|fig\.?|diagram|chart|graph|illustration|screenshot)\b.*|"
+                             r".*\b(?:descriptions?|tables?|diagrams?|figures?|charts?|graphs?|matrix|matrices|illustrations?|screenshots?|"
+                             r"wireframes?|mock-?ups?)\s*)$")
+# A sentence that opens with a "Description:" label is a table or form entry, not a sentence of the argument.
+_DESCRIPTION_LABEL = re.compile(r"(?i)^\s*(?:brief |short |detailed |general )?descriptions?\s*[:\u2013\u2014-]")
+
+
+def under_supporting_part(name):
+    """True when a section's heading says it is a description, table, diagram, figure, chart, matrix or screenshot."""
+    base = re.sub(r"\s*\(\d+\)\s*$", "", name or "").strip()
+    return bool(SUPPORTING_PART.match(base))
 
 
 def link_expected(pair):
@@ -1908,7 +1924,8 @@ def link_expected(pair):
     so the link is judged on the research text that is left."""
     names = (pair.get("section_a") or "", pair.get("section_b") or "")
     return (enough_text_for_link(pair) and not any(STANDALONE_PART.match(name) for name in names)
-            and not any(DESIGN_PART.search(name) for name in names))
+            and not any(DESIGN_PART.search(name) for name in names)
+            and not any(under_supporting_part(name) for name in names))
 
 
 CAPTION = re.compile(r"^(table|figure|fig\.|chart|graph|appendix|source|note)\s*[\dIVXivx:.]", re.IGNORECASE)
@@ -2058,8 +2075,12 @@ def flatten_explanations(flow, sections=None):
             return quoted_only_in_table(item["original_sentence"],
                                         sections[(pair["index_a"], pair["index_b"])[names.index(item["section"])]]["text"])
 
+        def under_supporting(item):
+            # no advice under a description, a table, a diagram or a figure, or on a "Description:" entry (scoring-2026-12-02.5)
+            return under_supporting_part(item.get("section")) or bool(_DESCRIPTION_LABEL.match(item.get("original_sentence") or ""))
+
         advice = [item for item in offered if (item.get("source") or not senseless_recommendation(item)) and in_section(item)
-                  and not in_table_only(item)]
+                  and not in_table_only(item) and not under_supporting(item)]
         pair["recommendations_dropped"] = len(offered) - len(advice)   # unsupported advice is left out, and the report says so
         sides = {item["section"] for item in advice}
         if len(sides) > 1:

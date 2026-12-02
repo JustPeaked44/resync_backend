@@ -212,7 +212,7 @@ def test_failures_say_why_points_were_lost():
     _, breakdown = manuscript_score(flow)
     reasons = {(f["order"], f["reason"]) for f in breakdown["context_alignment"]["failures"]}
     assert reasons == {(1, "contradiction"), (2, "loose_link"), (3, "estimate")}
-    assert scoring_summary(flow, breakdown)["scoring_version"] == "scoring-2026-12-02.4"
+    assert scoring_summary(flow, breakdown)["scoring_version"] == "scoring-2026-12-02.5"
 
 
 # ---- the real paper: 11_BAD_Operational_Alignment.docx (verdicts only, no manuscript text) -----------------------------

@@ -1,6 +1,6 @@
 # How Resync scores a manuscript
 
-Scoring version: `scoring-2026-12-02.4` (stored in every report as `scoring.scoring_version`, and shown in the score explanation and in the PDF).
+Scoring version: `scoring-2026-12-02.5` (stored in every report as `scoring.scoring_version`, and shown in the score explanation and in the PDF).
 
 The newest rules are in the last sections (32 onward; the credits a check can earn are in section 36); where an earlier section disagrees with them, the newest one applies.
 
@@ -21,6 +21,7 @@ A report keeps the rules it was scored with. A report made with older rules says
 | `scoring-2026-11-30` | **Area = 100 minus a fixed cost per verified problem** (Critical 30, Moderate 15, Minor 5), whatever the length of the paper. A result called significant with p above 0.05 is found. "Table 2 shows..." paragraphs are read again. See section 22. |
 | `scoring-2026-11-30.2` | **Objective-first check**, the **AI's own area** for its findings, a finding the recheck misses is **lowered, not dropped**, near-exact quotes stand, and every recommendation says **where it came from**. See section 23. |
 | `scoring-2026-12-02.4` | **A check earns only 1.0, 0.5, 0.25 or 0.0.** A weak link, an unfinished AI review and an unconfirmed subject earn the nearest of 0.5, 0.25 and 0.0 to the model's rating, not the rating itself. See section 36. |
+| `scoring-2026-12-02.5` | **No advice under a description, table or diagram.** A recommendation is never given for a sentence under a part headed as one, and no linking sentence is asked for next to it. See section 37. |
 The code is `manuscript_score`, `_check`, `enforce_severity`, `score_cap` and `scoring_summary` in `services/v7_scan.py`.
 How the pairs are chosen is in [PAIRING.md](PAIRING.md).
 
@@ -910,6 +911,23 @@ keeps the rules it was scored with.
 On the real paper 11 (13 pairs), the three weak links of P13 were rated 0.4169, 0.4356 and 0.442; each now earns 0.5. The areas
 move from 95.71 / 87.97 / 100 / 95.51 to 96.15 / 88.46 / 100 / 96.15, what P13 cost the overall score from 3.28 to 2.88, and the
 overall stays 95. The paper 11 examples in sections 11 and 32 are the figures of the version they describe.
+
+## 37. No advice under a description, a table or a diagram (`scoring-2026-12-02.5`, owner decision 2026-12-02)
+
+A card in "To fix" must be about the argument of the paper. Text under a part that only describes or shows something (a description of a
+tool or screen, a table, a diagram, a figure, a chart, a matrix, a screenshot) is supporting material: rewriting it fixes nothing about
+whether the parts of the paper agree.
+
+- `SUPPORTING_PART` in `services/v7_scan.py` matches a section heading that **ends** with description(s), table(s), diagram(s), figure(s),
+  chart(s), graph(s), matrix, illustration(s), screenshot(s), wireframe(s) or mock-up(s), or that **starts** with Table, Figure, Diagram,
+  Chart, Graph, Illustration or Screenshot ("Turnitin description", "Comparative Matrix", "Use Case Diagram", "Table 3 Profile of the
+  respondents"). "Description of the Respondents" is not one: the word must end the heading.
+- No recommendation is kept whose section is such a part, and none whose sentence opens with a "Description:" label. This applies to the
+  AI's advice and to the fixed rules.
+- `link_expected` is false when either part is one, so no linking sentence is asked for and a loosely linked pair next to it costs nothing.
+- Existing rules stay: a sentence found only in a table row, a caption, a figure or diagram description and a data-dictionary entry are
+  never advised (section 31).
+- A pair whose advice is all removed this way loses nothing and is not listed (the rule of section 33: every point lost has a card).
 
 ## Template uploads (not part of the score)
 
