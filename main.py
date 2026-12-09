@@ -16,7 +16,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Body, status, Header
 from fastapi.responses import JSONResponse
 import asyncio
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field, WithJsonSchema, field_serializer, model_validator
+from pydantic import BaseModel, Field, WithJsonSchema, field_serializer, field_validator, model_validator
 from dotenv import load_dotenv
 
 # Load .env FIRST — must happen before service imports
@@ -37,6 +37,7 @@ from services.scoring import compute_citation_integrity
 from services.section_cache import SectionCache
 from services import template_check
 from services import pairing
+from services import section_selection
 from services.v7_scan import locate_recommendations
 from services.v7_scan import (comparable_sections, comparable_sections_report, merge_repeated_sections, manuscript_preview_sections, assemble_flow, explain_flow,
                               model_averages, manuscript_score, scoring_summary, band, MIN_SECTION_WORDS, main_far_pairs, RECOMMENDATION_THRESHOLD)
@@ -525,6 +526,17 @@ class ScanRequest(BaseModel):
                      '{"include": [["Objectives", "Conclusion"]], "exclude": [["Abstract", "Introduction"]]}. '
                      "Removed pairs are not compared or scored; added pairs are rated, always reviewed by the AI and marked."),
     )
+    selected_sections: Optional[List[str]] = Field(
+        default=None,
+        description=("Optional names of the sections to scan, as /api/manuscripts/outline lists them in `scan_sections`. Only these "
+                     "sections are previewed, rated, reviewed, scored and reported, and a pair is compared only when both of its "
+                     "sections are chosen. Omit it (or send an empty list) to scan every section."),
+    )
+
+    @field_validator("selected_sections", mode="before")
+    @classmethod
+    def _clean_selected_sections(cls, value):
+        return section_selection.clean_selection(value)
 
 
 class InconsistencyReport(BaseModel):
@@ -650,6 +662,7 @@ class ScanResponse(BaseModel):
     dimension_breakdown: Optional[Dict[str, Dict[str, Any]]] = None
     rescan_unchanged: bool = False  # this exact text was scanned before: nothing in the manuscript has changed since
     structure_note: Optional[str] = None  # set when the paper had no usual headings, so the report can say how it was split
+    selected_sections: Optional[List[str]] = Field(default=None, exclude_if=lambda value: value is None)  # set only when the person chose which sections to scan (services/section_selection.py)
     pairing: Optional[Dict[str, Any]] = Field(default=None, exclude_if=lambda value: value is None)  # the pairing rules, the sections left out and the pairs not compared (services/pairing.py)
     # The scoring rules used (severity rulebook, check rules and statuses), the status counts and what the score could not cover.
     scoring: Optional[Dict[str, Any]] = Field(default=None, exclude_if=lambda value: value is None)
@@ -863,7 +876,7 @@ async def _execute_scan_pipeline(
         )
 
     # Has this person already had exactly this text scanned? Then a rescan found nothing new to review.
-    seen_key = (req.user_id, content_hash) if content_hash else None
+    seen_key = (req.user_id, content_hash, section_selection.selection_key(req.selected_sections)) if content_hash else None
     rescan_unchanged = bool(cached) or bool(found) or (seen_key in _scanned_manuscripts if seen_key else False)
 
     derived_title = derive_title(raw_text) if req.doc_url and not req.manuscript_title else None
@@ -896,6 +909,13 @@ async def _execute_scan_pipeline(
     # Score physical neighbors after merging repeated literal headings.
     # A reference list is not prose, so it has no meaningful link to the section before it.
     sections, excluded_sections = comparable_sections_report(parsed_sections, section_order, section_roles)
+    # The person's choice of sections is applied here, once: everything below (objective detection, pairs, the model, the AI
+    # review, the score, recommendations, preview and citation audit) only sees the chosen sections (services/section_selection.py).
+    sections, excluded_sections, selection_info = section_selection.apply_selection(sections, excluded_sections, req.selected_sections, section_roles)
+    if selection_info["active"] and len(sections) < section_selection.MIN_SECTIONS:
+        logger.info("Scan %s refused: %s of the selected sections can be compared", analysis_run_id, len(sections))
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            detail=section_selection.TOO_FEW_MESSAGE if sections or selection_info["references"] else section_selection.NO_MATCH_MESSAGE)
     structure_note = _structure_note(parse_result.get("structure"), len(sections))
     # The general objective, found by its wording wherever it is stated ("This study aims to...", "The general objective is..."). When
     # no section is headed as the objectives, the section stating it takes the objectives role, so "Parts that must agree" compares
@@ -913,7 +933,7 @@ async def _execute_scan_pipeline(
     # No 20,000-char slice here anymore — that cap silently truncated a
     # real 150-reference APA list mid-entry. CitationAuditService applies
     # its own much larger DoS-guard cap (150,000 chars) internally.
-    references_text = _references_text(parsed_sections, section_roles)
+    references_text = _references_text(parsed_sections, section_roles) if selection_info["references"] else ""   # the reference list is audited only when it is chosen
     citation_task = asyncio.create_task(CitationAuditService.audit_citations(references_text, body_text=raw_text))
     # The whole-paper check needs only the sections, so it starts now too and runs while the model rates the pairs.
     from services import full_check as _full_check
@@ -928,7 +948,7 @@ async def _execute_scan_pipeline(
         for pair in manuscript_flow:
             pair["user_included"] = (pair["index_a"], pair["index_b"]) in added
         (inconsistencies_data, recommendations, ai_synthesis), ai_text_result = await asyncio.gather(
-            explain_flow(sections, manuscript_flow, section_roles, full_check_task=full_check_task),
+            explain_flow(sections, manuscript_flow, section_roles, full_check_task=full_check_task, whole_paper_scanned=not selection_info["partial"]),
             asyncio.to_thread(ml_client.analyze_ai_text, {section["name"]: section["text"] for section in sections}),
         )
         citation_audit_result: Dict[str, Any] = await citation_task
@@ -999,6 +1019,7 @@ async def _execute_scan_pipeline(
         result_version="v7",
         overall_coherence_score=overall_score,
         sections_analyzed=[section["name"] for section in sections],
+        selected_sections=selection_info["selected"],
         manuscript_sections=preview_sections,
         access={"unlocked": False, "unlock_cost": 1, "locked_counts": {
             "sections": max(0, len(sections) - 1),
@@ -1150,7 +1171,7 @@ def _safe_refusal(message: str) -> bool:
     return message in (NOT_A_PAPER_MESSAGE, DOCX_COMPLEX_MESSAGE, AI_LIMIT_MESSAGE) or message.startswith((
         "Google Doc not found.", "Unable to open the document.", "Unable to access document.",
         "Document access restricted.", "Invalid Google Docs URL format.",
-        "The submitted Google Doc appears to be empty.", "The uploaded document appears to be empty",
+        "The submitted Google Doc appears to be empty.", section_selection.TOO_FEW_MESSAGE, section_selection.NO_MATCH_MESSAGE, "The uploaded document appears to be empty",
         "Unsupported file format.", "No valid manuscript provided.", "Invalid base64 encoding",
         "This Google Doc is too large", "This Google Doc is larger", "Document is too large to process",
         UNREADABLE_PREFIX,
@@ -1347,6 +1368,7 @@ async def upload_and_start_scan(
     template_toc: Optional[str] = Form(None, description="Optional JSON array string of Department TOC headers"),
     style_reference_url: Optional[str] = Form(None, description="Optional style reference URL"),
     pair_overrides: Optional[str] = Form(None, description='Optional JSON: {"include": [[a, b]], "exclude": [[a, b]]} section names'),
+    selected_sections: Optional[str] = Form(None, description="Optional JSON array of the section names to scan (from the outline's scan_sections); omit to scan every section"),
     authenticated_user_id: str = Depends(get_authenticated_user_id),
 ) -> ScanJobResponse:
     """
@@ -1386,6 +1408,7 @@ async def upload_and_start_scan(
         template_toc=parsed_toc,
         style_reference_url=style_reference_url,
         pair_overrides=_parse_pair_overrides(pair_overrides),
+        selected_sections=selected_sections,
     )
 
     reservation = _reserve_scan(req.user_id, len(file_bytes))
@@ -1430,6 +1453,7 @@ async def upload_and_run_scan(
     template_toc: Optional[str] = Form(None, description="Optional JSON array string of Department TOC headers"),
     style_reference_url: Optional[str] = Form(None, description="Optional style reference URL"),
     pair_overrides: Optional[str] = Form(None, description='Optional JSON: {"include": [[a, b]], "exclude": [[a, b]]} section names'),
+    selected_sections: Optional[str] = Form(None, description="Optional JSON array of the section names to scan (from the outline's scan_sections); omit to scan every section"),
     authenticated_user_id: str = Depends(get_authenticated_user_id),
 ) -> ScanResponse:
     """
@@ -1468,6 +1492,7 @@ async def upload_and_run_scan(
         template_toc=parsed_toc,
         style_reference_url=style_reference_url,
         pair_overrides=_parse_pair_overrides(pair_overrides),
+        selected_sections=selected_sections,
     )
 
     reservation = _reserve_scan(req.user_id, len(file_bytes))
@@ -2187,6 +2212,8 @@ class OutlineSection(BaseModel):
     name: str
     words: int
     role: Optional[str] = None
+    label: Optional[str] = None            # the heading as the paper writes it, when the parser kept it
+    excerpt: List[str] = []                # the first paragraphs, for the preview of only the sections a person chose
 
 
 class OutlineResponse(BaseModel):
@@ -2195,6 +2222,8 @@ class OutlineResponse(BaseModel):
     pages: int
     structure: str
     sections: List[OutlineSection]
+    # The names a scan can be limited to (selected_sections), in reading order: the sections it compares, and the reference list.
+    scan_sections: List[str] = []
     excerpt: List[str]
     looks_like_paper: bool = True
     paper_problem: Optional[str] = None
@@ -2293,9 +2322,17 @@ async def manuscript_outline(
         words=words,
         pages=max(1, math.ceil(words / 275)),
         structure=parsed.get("structure", "headings"),
-        sections=[OutlineSection(name=name, words=len(sections[name].split()), role=roles.get(name)) for name in order if name in sections],
+        sections=[OutlineSection(name=name, words=len(sections[name].split()), role=roles.get(name), label=(parsed.get("display_names") or {}).get(name),
+                                 excerpt=[line.strip()[:420] for line in sections[name].splitlines() if line.strip()][:4])
+                  for name in order if name in sections],
         excerpt=[line[:420] for line in paragraphs[1:7]],
     )
+    # The names are the ones the scan will use: it splits the paper the way parse_for_scan does (a template only matters when the paper has no headings of its own).
+    scan_parsed = await asyncio.to_thread(ManuscriptParserService.parse_for_scan, raw_text, headings) if headings else parsed
+    scan_roles = scan_parsed.get("section_roles", {})
+    scan_found, scan_left_out = comparable_sections_report(
+        scan_parsed["parsed_sections"], scan_parsed.get("section_order", list(scan_parsed["parsed_sections"])), scan_roles)
+    response.scan_sections = section_selection.scannable_names(scan_found, scan_left_out, scan_roles)
     paper = check_research_paper(raw_text, parsed)
     problem = await document_problem(data, raw_text, paper["ok"]) or template_problem(raw_text, headings)
     response.looks_like_paper = paper["ok"] and not problem

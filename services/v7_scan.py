@@ -1641,7 +1641,9 @@ async def apply_subject_check(flow, sections):
                                    reference_list=[{"section": a, "sentence": found["quote_a"]}], recommendations=advice, bridges=[])
 
 
-async def explain_flow(sections, flow, roles=None, full_check_task=None):
+async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_paper_scanned=True):
+    """`whole_paper_scanned` is False when the person chose which sections to scan: a part they left out is then not "missing", so the
+    rule that reports results with no Methodology or no Conclusion does not run."""
     from services import gemini
     from services.v7_explain import (explain_batch, explain_pair, explain_summary, pair_cache_key,
                                      suggest_bridges_batch, valid_cached_explanation)
@@ -1785,7 +1787,8 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None):
         apply_nonsignificant_claim_conflicts(flow, sections)   # "(p = 0.448), suggesting ... a small inverse link"
         from services.v7_explain import PAPER_OBJECTIVE
         apply_objective_conflicts(flow, sections, roles, PAPER_OBJECTIVE.get())   # an objective the paper never answers
-        apply_missing_part_conflicts(flow, sections, roles)   # results reported with no Methodology, or never concluded
+        if whole_paper_scanned:
+            apply_missing_part_conflicts(flow, sections, roles)   # results reported with no Methodology, or never concluded
         # Always run (one request): without it a pair rated very low that the AI cleared is scored from its rating alone and shows as
         # "estimated" (2026-11-29: skipped over budget, one pair lost about 0.7 of a point in three areas).
         await apply_subject_check(flow, sections)
