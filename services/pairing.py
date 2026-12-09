@@ -16,6 +16,7 @@ and each of them counting as its own check would let one role pair outweigh the 
 
 import re
 from functools import lru_cache
+import os
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 RULES_VERSION = "pairing-2026-12-09.2"
@@ -343,11 +344,21 @@ def default_pair(index_a: int, index_b: int, sections: List[Dict[str, Any]], rol
     return index_a != index_b
 
 
+# A paper with many sections has very many pairs (22 sections = 231). Above this number only the important pairs are compared: the pairs with
+# the objective and the fixed role pairs that a published checklist or Resync's design asks for (importance_rank tiers 0 and 1).
+ALL_PAIRS_LIMIT = int(os.getenv("ALL_PAIRS_LIMIT", "60"))
+
+
 def rule_pairs(sections: List[Dict[str, Any]], roles: Dict[str, str]) -> List[Tuple[int, int]]:
-    """Every pair the rules compare: every section with every other section, as cross-section pairs. This is the set of sections the
-    person chose (or, with no choice, every comparable section)."""
+    """Every pair the rules compare: every section with every other section, as cross-section pairs (the sections the person chose, or
+    every comparable section). When that is more than ALL_PAIRS_LIMIT pairs, only the important pairs are kept (objective pairs and the
+    fixed role pairs); a paper with no recognised role keeps every pair, because nothing can be called important."""
     any_roles = has_roles(sections, roles)
-    return [(i, j) for i in range(len(sections)) for j in range(i + 1, len(sections)) if default_pair(i, j, sections, roles, any_roles)]
+    every = [(i, j) for i in range(len(sections)) for j in range(i + 1, len(sections)) if default_pair(i, j, sections, roles, any_roles)]
+    if len(every) <= ALL_PAIRS_LIMIT:
+        return every
+    important = [(i, j) for i, j in every if importance_rank(_role(sections, roles, i), _role(sections, roles, j))[0] <= 1]
+    return important or every
 
 
 def rule_pairs_to_rate(sections: List[Dict[str, Any]], roles: Dict[str, str], have: Set[Tuple[int, int]]) -> List[Tuple[int, int]]:
@@ -436,7 +447,8 @@ def pairing_summary(flow: List[Dict[str, Any]], sections: List[Dict[str, Any]], 
                 reason = ("They follow each other and no section role was recognised, so they are not compared." if not any_roles else
                           f"Their roles ({ROLE_LABELS.get(role_a, role_a)} and {ROLE_LABELS.get(role_b, role_b)}) are not roles that must agree.")
             else:
-                reason = "Left out of this report."
+                reason = (f"This paper has more than {ALL_PAIRS_LIMIT} pairs, so only the important ones (the pairs with the objective and the fixed "
+                          "role pairs) are compared." if len(sections) * (len(sections) - 1) // 2 > ALL_PAIRS_LIMIT else "Left out of this report.")
             not_compared.append({"section_a": sections[i]["name"], "section_b": sections[j]["name"], "reason": reason})
     return {
         **PAIRING_RULES,

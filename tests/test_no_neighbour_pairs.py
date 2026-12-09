@@ -93,3 +93,20 @@ def test_the_worker_selection_keeps_every_pair():
     assert {pair for pair, _ in v7_logic._select_pairs(items, SECTIONS)} == {pair for pair, _ in items}
     two = [{"name": "a", "role": None}, {"name": "b", "role": None}]
     assert [p for p, _ in v7_logic._select_pairs([((0, 1), {"overall_coherence": 0.5})], two)] == [(0, 1)]
+
+
+def test_a_paper_with_many_sections_compares_only_the_important_pairs(monkeypatch):
+    monkeypatch.setattr(pairing, "ALL_PAIRS_LIMIT", 10)
+    names = ["abstract", "introduction", "objectives", "literature", "methodology", "results", "discussion", "conclusion"]
+    sections = [{"name": n, "text": BODY * 3, "role": n} for n in names]
+    roles = {n: n for n in names}
+    kept = pairing.rule_pairs(sections, roles)
+    assert 0 < len(kept) < 28                                      # 28 = every pair of 8 sections
+    assert all(pairing.importance_rank(names[i], names[j])[0] <= 1 for i, j in kept)
+    assert {(2, 4), (2, 7)} <= set(kept)                           # objectives with methodology and with conclusion
+    assert (1, 3) not in kept                                      # introduction with the literature review: not important
+    monkeypatch.setattr(pairing, "ALL_PAIRS_LIMIT", 60)
+    assert len(pairing.rule_pairs(sections, roles)) == 28           # at or below the limit every pair is compared
+    parts = [{"name": f"Part {n}", "text": BODY * 3} for n in range(6)]
+    monkeypatch.setattr(pairing, "ALL_PAIRS_LIMIT", 3)
+    assert len(pairing.rule_pairs(parts, {})) == 15                # no roles: nothing is important, so every pair stays
