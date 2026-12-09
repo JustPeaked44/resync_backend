@@ -20,8 +20,8 @@ def pair(order, index_a, index_b, roles=None, severity="None", dimension="none",
 
 def test_many_subsection_pairs_of_one_role_pair_count_once_at_their_lowest_score():
     # three methodology subsections (1, 2, 3) against two results subsections (6, 7): six pairs, ONE check
-    flow = [pair(1, 0, 1)]
-    order = 2
+    flow = []
+    order = 1
     for m in (1, 2, 3):
         for r in (6, 7):
             worst = (m, r) == (2, 7)
@@ -33,10 +33,10 @@ def test_many_subsection_pairs_of_one_role_pair_count_once_at_their_lowest_score
     assert operational["cross"]["items"] == 1 and operational["cross"]["pairs"] == 6 and operational["cross"]["groups"] == 1
     assert operational["cross"]["credit"] == 0.25          # the group is scored at its lowest pair (Moderate = 0.25)
     worst = next(p for p in flow if p["severity"] == "Moderate")
-    others = [p for p in flow[1:] if p is not worst]
+    others = [p for p in flow if p is not worst]
     assert worst["score_trace"]["checks"]["operational_alignment"]["group"] == "Methodology vs Results"
     assert all(p["score_trace"]["checks"]["operational_alignment"]["represented_by"] == f"P{worst['order']}" for p in others)
-    assert operational["exact"] == round((1 + 0.25) / 2 * 100, 2)
+    assert operational["exact"] == 25.0                     # one check, earning 0.25
 
 
 def test_a_critical_contradiction_never_spills_over_into_the_other_categories():
@@ -154,9 +154,10 @@ def test_the_api_rates_the_new_role_pairs_the_worker_does_not_know(monkeypatch):
     worker = [{"index_a": i, "index_b": i + 1, "adjacent": True, "scores": {"pair_weight": 1, **{key: 0.9 for key in KEYS}}} for i in range(4)]
     choices = pairing.resolve_overrides(None, sections)
     pairs = asyncio.run(main._apply_pair_overrides(worker, sections, choices, roles))
-    added = [(p["index_a"], p["index_b"]) for p in pairs if not p.get("adjacent")]
-    assert added == [(2, 4)]        # results and conclusion (discussion and conclusion are neighbours here)
-    assert calls == [["results", "conclusion"]]
+    # the worker's neighbour pairs are all dropped; every role pair is kept, those it did not return (also the ones that sit next to
+    # each other here) rated by the API on the start of both sections
+    assert [(p["index_a"], p["index_b"]) for p in pairs] == [(0, 4), (1, 2), (1, 3), (1, 4), (2, 4), (3, 4)]
+    assert sorted(calls) == sorted([[sections[i]["name"], sections[j]["name"]] for i, j in [(0, 4), (1, 2), (1, 3), (1, 4), (2, 4), (3, 4)]])
     assert pairing.describe_pair(sections, roles, 2, 4, any_roles=True)["relationship_checked"] == "The conclusion only claims what the results show."
 
 
@@ -165,12 +166,6 @@ def test_a_batch_answer_labelled_pair_n_still_matches_its_pair():
     assert _pair_id("PAIR 14") == _pair_id(14) == _pair_id("14") == "14"
 
 
-def test_the_subject_check_safety_net_uses_the_same_overall_rating_as_the_subject_check():
-    # overall 0.31 is not asked about by the subject check, so a category rated 0.28 is a loose link that costs nothing
-    loose = pair(1, 0, 1)
-    loose["scores"].update(overall_coherence=0.31, methodology_fit=0.28)
-    manuscript_score([loose])
-    assert loose["score_trace"]["checks"]["operational_alignment"]["rule"] == "loose_link"
 
 
 def test_a_critical_finding_lowers_its_own_area_and_sets_no_ceiling():

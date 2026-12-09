@@ -304,33 +304,6 @@ def test_shared_section_passage_has_one_highlight_recommendation():
         ("r-1-1", "B", "The shared sentence says the scores rose.")]
 
 
-def test_bridges_are_validated_capped_and_listed_first():
-    low = dict(SCORES, overall_coherence=0.5)
-    raw = {"severity": "Moderate", "highlighted_inconsistencies": [{"section": "A", "quote": "A text here.", "what": "w", "why": "y"}], "bridges": [
-        {"section": "Section B (B)", "placement": "start", "sentence": "Section A sets the goal that B tests."},
-        {"section": "A", "placement": "end", "sentence": "B tests this goal with a pre-test."},
-        {"section": "A", "placement": "middle", "sentence": "Invalid placement."},
-        {"section": "Z", "placement": "end", "sentence": "Unknown section."},
-        {"section": "A", "placement": "start", "sentence": "Over the two-bridge cap."}]}
-    result = v7_explain.normalize_explanation(raw, low, "A", "A text here.", "B", "B text here.")
-    assert [b["placement"] for b in result["bridges"]] == ["start", "end"]
-    assert result["bridges"][0]["sentence"] == 'The "A" section sets the goal that B tests.'
-    flow = assemble_flow([{"name": "A", "text": "A text here." + " more words" * 20}, {"name": "B", "text": "B text here." + " more words" * 20}],
-                         [{"scores": dict(low, overall_coherence=0.45, claim_support=0.45, pair_weight=1)}])   # loosely linked as a whole: a missing link
-    flow[0]["explanation"] = result
-    _, recommendations = flatten_explanations(flow)
-    assert [r["kind"] for r in recommendations] == ["add", "add"]   # linking sentences are shown again as suggestions (d0d15a9 of Nov 18 had stopped that)
-    far = v7_explain.normalize_explanation(raw, low, "A", "A text here.", "B", "B text here.", adjacent=False)
-    assert far["severity"] == "Moderate" and far["bridges"] == []        # a linking sentence only fits neighboring sections
-    # severity "None" (no real issue) clears findings and advice, whatever else the model returned. A loosely linked
-    # neighbor pair still keeps its linking sentences as a soft suggestion; a well linked one keeps nothing.
-    loose = v7_explain.normalize_explanation(dict(raw, severity="None"), low, "A", "t", "B", "t")
-    assert loose["severity"] == "None" and loose["highlighted_inconsistencies"] == [] and loose["recommendations"] == []
-    assert [b["placement"] for b in loose["bridges"]] == ["start", "end"]
-    tight = v7_explain.normalize_explanation(dict(raw, severity="None"), dict(SCORES, overall_coherence=0.8), "A", "t", "B", "t")
-    assert tight["severity"] == "None" and tight["bridges"] == []
-    not_neighbors = v7_explain.normalize_explanation(dict(raw, severity="None"), low, "A", "t", "B", "t", adjacent=False)
-    assert not_neighbors["bridges"] == []
 
 
 def test_a_transient_gemini_failure_is_retried_and_exhausted_retries_leave_severity_unknown(monkeypatch):

@@ -24,21 +24,15 @@ CALIBRATION = ((0.15, 0.0), (0.45, 0.60), (0.65, 0.86), (0.82, 1.0))
 MIN_HALF_CHECKS = 3  # a kind of check with fewer than this is still weighed as half, but the category is marked limited: one miss swings it a lot
 OVERALL_POWER = float(os.getenv("OVERALL_POWER", "1"))  # 1 = plain average of the four categories (see overall_from for lower values)
 # A failed check still earns part of a point so the four categories do not all drop by the same step when one pair is weak:
-# a contradiction keeps this share of the point by severity; a loose link keeps its own rating for that category (under 0.5).
+# a contradiction keeps this share of the point by severity.
 CONTRADICTION_CREDIT = {"Critical": 0.0, "Moderate": 0.25, "Minor": 0.5}
 # scoring-2026-12-01.2 (owner decision 2026-12-01): each area is points earned / checks counted again (scoring-2026-11-29.6), because
 # with a fixed cost per quoted problem an area with nothing quoted always showed 100. The fixed cost (scoring-2026-11-30 to
 # 12-01.1) is kept on branch scoring/fixed-cost-2026-12-01.
-# A neighbouring pair the model rates below CHECK_PASS_AT for an area is weakly connected there, even when the AI quoted nothing: that
-# check earns the credit nearest to its rating (rating_credit: 0.5, 0.25 or 0.0), in every area (the rule of 2026-11-25, 3031d10: "most
-# papers and non-papers scored 100"). It is charged once, through its ratings: there is no separate missing-link cost.
+# (The weak-link rule that charged a neighbouring pair rated below CHECK_PASS_AT was removed with the neighbour checks, 2026-12-09.)
 # scoring-2026-12-02.4 (owner decision 2026-12-02): every check earns 1.0, 0.5, 0.25 or 0.0, never a credit in between.
 CREDIT_LEVELS = (0.0, 0.25, 0.5)   # what a check that is not perfect and not graded can earn
-# The area a missing transition is recorded in: Logical Support, how one part leads to the next. Recorded once, with a linking sentence.
-# A part with fewer words than this (a heading and one line before a table) cannot be judged for a missing link: there is not
-# enough text to tell whether a transition is missing, so it is never flagged or charged for one.
-MIN_LINK_WORDS = 40
-CHECK_PASS_AT = 0.5  # a neighboring pair rated below this for a category fails that check (a loose link)
+CHECK_PASS_AT = 0.5  # when the AI review did not finish, a pair rated at or above this passes the category on its rating alone
 # Internal score keys (as the model and Gemini name them) -> the names the API and UI show.
 DIMENSION_NAMES = {"objectives_alignment": "context_alignment", "methodology_fit": "operational_alignment",
                    "numeric_consistency": "evidence_consistency", "claim_support": "logical_support"}
@@ -46,17 +40,15 @@ RECOMMENDATION_THRESHOLD = 0.95   # pairs the model rates below this get an AI r
 EXPLAIN_LIMIT = int(os.getenv("EXPLAIN_LIMIT", "0")) or None  # a cap on reviewed pairs (weakest first); 0 or unset: every weak pair
 EXPLAIN_CONCURRENCY = int(os.getenv("EXPLAIN_CONCURRENCY", "8"))  # single-pair fallback reviews running at the same time
 EXPLAIN_TIMEOUT = 240  # seconds one pair may take (waiting for a rate-limit slot and all retries included)
-BRIDGE_ROUNDS = 3  # how many times pairs still missing linking sentences are asked about
 # Advice covers every graded pair again (restored 2026-11-26; d0d15a9 of Nov 18 had limited it to Critical and Moderate): a Minor
-# difference gets its advice, and a neighbor pair that is only loosely linked gets linking sentences to add. What d0d15a9 added to keep
+# difference gets its advice. What d0d15a9 added to keep
 # bad advice out stays: nothing about reference entries, table rows, captions or sentences that are not in the section.
-SUGGEST_LINKING_SENTENCES = os.getenv("SUGGEST_LINKING_SENTENCES", "on").strip().lower() not in ("off", "false", "0", "no")
 SERIOUS = ("Critical", "Moderate")
 ADVISED = ("Critical", "Moderate", "Minor")   # the grades whose own recommendations are shown
 SUBJECT_CHECK_BELOW = 0.30   # a pair rated below this that the review cleared gets one cheap check: are the two sections about the same subject?
 WHOLE_PAPER_NOTE = ("Part of the check across the whole paper could not finish because the AI was busy, so contradictions between "
                     "sections that are far apart may be missing from this report. Scan again to retry.")
-MIN_SECTION_WORDS = 5  # a heading with no text under it cannot be rated, so neighbors are paired across it
+MIN_SECTION_WORDS = 5  # a heading with no text under it cannot be rated
 # Only the parts a research paper is made of are compared (scoring-2026-11-30.5): a scrap left by a table ("Variables r-value p-value
 # interpretation", 11 words) or a funding, consent or data statement says nothing another part must agree with, and its findings were
 # noise. A main part needs MIN_PART_WORDS; any other part needs MIN_OTHER_PART_WORDS.
@@ -95,10 +87,10 @@ FIGURE_WINDOW_CHARS = 1800   # a little more than the 170 words the model reads 
 
 
 def figure_windows(sections, index_a, index_b):
-    """The text the model really compares for a pair, which is where figures must be for the numbers to be rated: the end
-    of the first section against the start of the second for neighbors, the starts of both otherwise."""
+    """The text the model really compares for a pair, which is where figures must be for the numbers to be rated: the starts of both
+    sections (every pair is a cross-section pair since scoring-2026-12-09)."""
     first, second = sections[index_a]["text"] or "", sections[index_b]["text"] or ""
-    return (first[-FIGURE_WINDOW_CHARS:] if index_b == index_a + 1 else first[:FIGURE_WINDOW_CHARS]), second[:FIGURE_WINDOW_CHARS]
+    return first[:FIGURE_WINDOW_CHARS], second[:FIGURE_WINDOW_CHARS]
 
 
 def numeric_applicable(text_a, text_b, rule=None):
@@ -136,7 +128,7 @@ def duplicate_issue_orders(scored):
 
     An issue is identified by the sentence the review quoted for it. Several pairs quoting the same sentence are one problem
     seen from several sides, so only the first of them is scored; the others are left out of the checks (neither passed nor
-    failed), which keeps a single bad sentence from being charged once per neighbouring section."""
+    failed), which keeps a single bad sentence from being charged once per section it is quoted in."""
     seen, duplicate = set(), set()
     weight = {"Critical": 0, "Moderate": 1, "Minor": 2}     # one sentence quoted by several pairs is charged at its most serious
     for p in sorted(scored, key=lambda item: (weight.get(item.get("severity"), 3), item.get("order") or 0)):
@@ -184,7 +176,7 @@ def whole_percent(value):
     exact = round(value, 6)   # 94.99999999 is float noise
     whole = float(math.floor(exact + 0.5))
     return min(whole, PERFECT_SHOWN_BELOW) if whole >= 100 and exact < 100 else whole
-SCORING_VERSION = "scoring-2026-12-02.5"   # no advice under a description, table or diagram part. Bump on every rule change.
+SCORING_VERSION = "scoring-2026-12-09"   # only cross-section pairs are compared and scored (no neighbour checks). Bump on every rule change.
 # History: scoring-2026-11-28 (statuses, rulebook, caps), scoring-2026-11-29 (review below 0.95, missing transition 0.5,
 # area = average of the neighbour rate and the far-apart rate), scoring-2026-11-29.2 (area = points / checks),
 # scoring-2026-11-29.3 (missing link = whole pair rated below 0.5, costs 0.5 in Context, Operational and Logical only),
@@ -217,7 +209,10 @@ SCORING_VERSION = "scoring-2026-12-02.5"   # no advice under a description, tabl
 # scoring-2026-12-02.4 (a weak link, an unfinished AI review and an unconfirmed subject earn the nearest of 0.5, 0.25 and 0.0 instead of
 # the model's rating, so every check earns 1.0, 0.5, 0.25 or 0.0; rating_credit),
 # scoring-2026-12-02.5 (no advice, and no linking sentence, under a part headed as a description, table, diagram, figure, chart, matrix or
-# screenshot, or on a "Description:" entry; under_supporting_part).
+# screenshot, or on a "Description:" entry; under_supporting_part),
+# scoring-2026-12-09 (owner decision 2026-12-09: ONLY cross-section pairs are compared; two sections that merely follow each other are not
+# rated, reviewed, scored or recommended on. Every category is the points of its cross-section checks over their number; the flow part,
+# the loose-link and subject-not-checked rules and the linking sentences are gone. Scores change on purpose).
 GRADED = ("Critical", "Moderate", "Minor")
 
 # What each grade means. A grade is decided by what the AI can QUOTE from the paper, never by the model's rating band.
@@ -227,8 +222,7 @@ SEVERITY_RULEBOOK = {
     "Moderate": ("A specific claim, method, aim or figure is quoted from one section and is clearly inconsistent with, or unsupported by, "
                  "what the other section says or promises. Loses three quarters of the check's share."),
     "Minor": "A small but real difference in a quoted figure, term or name between the two sections. Loses half of the check's share.",
-    "None": ("No quotable inconsistency. A low model rating alone is not an inconsistency. A missing transition between neighbouring "
-             "sections is not graded either: an area the model rates below 50% loses part of the check's share, with a card to link the two parts."),
+    "None": "No quotable inconsistency. A low model rating alone is not an inconsistency.",
 }
 
 # How one check (one pair judged for one category) earns its point.
@@ -236,14 +230,10 @@ CHECK_RULES = {
     "contradiction": "An inconsistency was quoted in this category; the check loses part of its share by grade (Critical all of it, Moderate three quarters, Minor half).",
     "pass_reviewed": "The AI reviewed the pair and found nothing it could quote in this category: no points lost.",
     "pass_model": "The model rated the pair 95% or more, so it counts as consistent without an AI review: no points lost.",
-    "loose_link": ("The two neighbouring parts are weakly connected in this area: the model rated them below 50% for it and the AI quoted "
-                   "no problem. The check keeps only its rating's share (at most half). A card in To fix asks to strengthen the link."),
     "no_figure_conflict": ("Both sections hold figures, but not where the model reads. The headcount comparison, the AI review and the "
                            "whole-paper check found no conflicting figures: no points lost."),
     "ai_failed": ("The AI review did not finish, so the check rests on the model's rating alone: no points lost at 50% or more, "
                   "otherwise it keeps its rating's share. Marked as an estimate."),
-    "subject_not_checked": ("The neighbouring sections are very loosely linked (model rating below 30%), and the check that the two "
-                            "sections are about the same study did not run, so the check rests on the model's rating. Marked as an estimate."),
     "no_figures": "Not applicable: one or both sections hold no numerical data.",
     "whole_paper_other_category": "Not applicable: this pair was found by the whole-paper check and counts only in the category it contradicts.",
     "no_rating": "Insufficient evidence: the model could not rate this part, and there is no AI verdict to fall back on.",
@@ -269,7 +259,7 @@ def rating_credit(rating):
     return 0.0 if rating < 0.125 else 0.25 if rating < 0.375 else 0.5
 
 
-def _check(pair, key, neighbors):
+def _check(pair, key):
     """(status, rule, credit, severity charged) for one pair judged for one category."""
     if pair.get("advice_filtered"):
         return "evaluated", "advice_filtered", 1.0, None
@@ -293,18 +283,6 @@ def _check(pair, key, neighbors):
         return "ai_failed", "ai_failed", 1.0 if rating >= CHECK_PASS_AT else rating_credit(rating), None
     if not model_rated:
         return "evaluated", "no_figure_conflict", 1.0, None
-    overall = pair["scores"].get("overall_coherence")
-    if (neighbors and severity == "None" and overall is not None and overall < SUBJECT_CHECK_BELOW
-            and rating < CHECK_PASS_AT and not pair.get("subject_checked") and enough_text_for_link(pair)):
-        # A part under MIN_LINK_WORDS (a heading, one line and a table) always gets a very low model rating: there is too little text
-        # to rate, so the AI review's verdict stands for it instead (scoring-2026-11-29.5).
-        # So unrelated text the AI cleared (nothing to contradict) cannot score 100: a pair rated below SUBJECT_CHECK_BELOW overall (the
-        # pairs the subject check asks about) earns its point only once that check confirmed both sections are about the same study.
-        return "ai_failed", "subject_not_checked", rating_credit(rating), None
-    if neighbors and rating < CHECK_PASS_AT and link_expected(pair):
-        # Weakly connected in this area: the model rated it below CHECK_PASS_AT and the AI quoted nothing (scoring-2026-12-01.2, from
-        # 3031d10). It earns the credit nearest to its rating (0.5, 0.25 or 0.0), in every area, Evidence Consistency included.
-        return "evaluated", "loose_link", rating_credit(rating), None
     if not pair.get("explanation"):
         return "evaluated", "pass_model", 1.0, None
     return "evaluated", "pass_reviewed", 1.0, None
@@ -318,17 +296,13 @@ def manuscript_score(pairs, transitions=None):
     apply to a pair, or that could not be judged, neither lowers nor raises the score.
 
     Points are lost to an inconsistency the AI could quote, graded by SEVERITY_RULEBOOK, and only in the category it was
-    charged to: a Critical contradiction never spills over into the pair's other categories. A neighbouring pair the model rates
-    below CHECK_PASS_AT for a category, with nothing quoted, is weakly connected there and earns the credit nearest to its rating (0.5, 0.25 or 0.0),
-    in every category, with a card asking to link the two parts (scoring-2026-12-01.2). A pair the AI could not review falls back to the
+    charged to: a Critical contradiction never spills over into the pair's other categories. A pair the AI could not review falls back to the
     model's rating and is counted in `estimated`.
 
-    A category has two kinds of checks: neighbouring pairs (`flow`) and far-apart pairs that must agree (`cross`). Far-apart
-    pairs are grouped by their two roles (pairing.group_key): every methodology subsection against every results subsection is
+    Every pair is a cross-section pair (owner decision 2026-12-09: two sections that merely follow each other are not compared).
+    Pairs are grouped by their two roles (pairing.group_key): every methodology subsection against every results subsection is
     ONE check, scored at the lowest score in the group, so a paper split into many subsections does not inflate the count.
-    The category is the points earned over the checks counted: (flow points + cross points) / (flow checks + cross groups) x 100
-    (Option A, owner decision 2026-11-29; it replaced the average of the two kinds' rates, which differs from it by
-    (flow rate - cross rate) x (groups - flow checks) / (2 x checks), see docs/SCORING.md). "N/A" when a category has no
+    The category is the points earned over the checks counted: cross points / cross groups x 100 (docs/SCORING.md, section 39). "N/A" when a category has no
     counted checks, with `na_reason`. The overall score is `overall_from` of the
     applicable categories, rounded up. Every pair gets a `score_trace` with each check's status, rule, points and its cost.
     `transitions` is accepted for older callers and not used."""
@@ -342,24 +316,20 @@ def manuscript_score(pairs, transitions=None):
                              for name in DIMENSION_NAMES.values()}
     breakdown = {}
     for key, name in DIMENSION_NAMES.items():
-        flow_checks, groups = [], {}
+        groups = {}
         for p in scored:
-            neighbors = p.get("adjacent", True) is not False
             if p.get("order") is not None and p.get("order") in duplicates:
                 status, rule, credit, charge = "same_issue", "same_issue", None, None
             else:
-                status, rule, credit, charge = _check(p, key, neighbors)
+                status, rule, credit, charge = _check(p, key)
             rating = p["scores"].get(key)
             entry = {"status": status, "rule": rule, "credit": None if credit is None else round(credit, 4),
                      "severity": charge, "rating": None if rating is None else round(rating, 4),
-                     "kind": "flow" if neighbors else "cross", "counted": credit is not None}
+                     "kind": "cross", "counted": credit is not None}
             traces[id(p)][name] = entry
             if credit is None:
                 continue
-            if neighbors:
-                flow_checks.append((p, entry))
-            else:
-                groups.setdefault(group_key(p), []).append((p, entry))
+            groups.setdefault(group_key(p), []).append((p, entry))
         cross_checks = []
         for gkey, members in groups.items():
             members.sort(key=lambda item: (item[1]["credit"], item[0].get("order") or 0))
@@ -368,43 +338,40 @@ def manuscript_score(pairs, transitions=None):
             for other, other_entry in members[1:]:   # represented by the lowest-scoring pair of its group
                 other_entry.update(counted=False, group=group_label(gkey), represented_by=f"P{first.get('order')}")
             cross_checks.append((first, entry))
-        counts = {kind: (len(checks), sum(e["credit"] >= 1 for _, e in checks), sum(e["credit"] for _, e in checks))
-                  for kind, checks in (("flow", flow_checks), ("cross", cross_checks))}
+        total = len(cross_checks)
+        passed = sum(e["credit"] >= 1 for _, e in cross_checks)
+        earned = sum(e["credit"] for _, e in cross_checks)
         failures = [{"order": p.get("order"), "section_a": p.get("section_a", ""), "section_b": p.get("section_b", ""),
-                     # contradiction: a quoted finding; loose_link: a missing transition; estimate: the AI could not finish, model rating used
-                     "reason": e["rule"] if e["rule"] in ("contradiction", "loose_link") else "estimate", "rule": e["rule"],
+                     # contradiction: a quoted finding; estimate: the AI could not finish, model rating used
+                     "reason": "contradiction" if e["rule"] == "contradiction" else "estimate", "rule": e["rule"],
                      "severity": e["severity"], "rating": e["rating"], "credit": e["credit"], "kind": e["kind"]}
-                    for p, e in flow_checks + cross_checks if e["credit"] < 1]
-        total = counts["flow"][0] + counts["cross"][0]
+                    for p, e in cross_checks if e["credit"] < 1]
         cross_pairs = sum(len(members) for members in groups.values())
         if not total:
             breakdown[name] = {"score": "N/A",
                                "na_reason": "Not applicable: no numerical data" if key == "numeric_consistency"
                                else "Not applicable: no pair could be judged in this category",
                                "halves": False, "items": 0, "passed": 0, "issues": 0, "pairs": 0, "failures": [],
-                               "flow": {"items": 0, "passed": 0}, "cross": {"items": 0, "passed": 0, "pairs": 0, "groups": 0},
+                               "cross": {"items": 0, "passed": 0, "pairs": 0, "groups": 0},
                                "basis": None, "limited": False, "estimated": 0, "baseline": None, "penalty": 0, "deductions": []}
             continue
-        earned = counts["flow"][2] + counts["cross"][2]
         score = earned / total   # points earned / checks counted: every counted check weighs the same (scoring-2026-11-29.6)
         share = 100 / total      # what one check is worth in this category
-        for _, entry in flow_checks + cross_checks:
+        for _, entry in cross_checks:
             entry["category_points"] = round(entry["credit"] * share, 4)
             entry["category_points_lost"] = round((1 - entry["credit"]) * share, 4)
-        # Where the points went, for "Where points were lost": a quoted problem (its grade) or a weak connection.
+        # Where the points went, for "Where points were lost": a quoted problem (its grade).
         deductions = [{"order": p.get("order"), "section_a": p.get("section_a", ""), "section_b": p.get("section_b", ""),
-                       "severity": entry["severity"] if entry["rule"] == "contradiction" else "Weak link",
-                       "points": entry["category_points_lost"]}
-                      for p, entry in flow_checks + cross_checks if entry["rule"] in ("contradiction", "loose_link") and entry["credit"] < 1]
-        estimated = sum(e["status"] == "ai_failed" for _, e in flow_checks + cross_checks)
+                       "severity": entry["severity"], "points": entry["category_points_lost"]}
+                      for p, entry in cross_checks if entry["rule"] == "contradiction" and entry["credit"] < 1]
+        estimated = sum(e["status"] == "ai_failed" for _, e in cross_checks)
         breakdown[name] = {"score": whole_percent(score * 100), "exact": round(score * 100, 2), "halves": False, "items": total,
-                           "passed": counts["flow"][1] + counts["cross"][1],
+                           "passed": passed,
                            "issues": sum(f["reason"] == "contradiction" for f in failures), "pairs": total,
                            "failures": failures,
-                           "flow": {"items": counts["flow"][0], "passed": counts["flow"][1], "credit": round(counts["flow"][2], 2)},
-                           "cross": {"items": counts["cross"][0], "passed": counts["cross"][1], "credit": round(counts["cross"][2], 2),
+                           "cross": {"items": total, "passed": passed, "credit": round(earned, 2),
                                      "pairs": cross_pairs, "groups": len(cross_checks)},
-                           "points": {"perfect": counts["flow"][1] + counts["cross"][1],
+                           "points": {"perfect": passed,
                                       "partial": sum(f["credit"] > 0 for f in failures),
                                       "zero": sum(f["credit"] == 0 for f in failures),
                                       "earned": round(earned, 2), "total": total},
@@ -840,7 +807,7 @@ def band(score):
 
 def assemble_flow(sections, ml_pairs):
     """One flow entry per pair the local model kept. A pair is any two sections (index_a < index_b); older callers pass
-    neighbors only, so a missing index means "the section at this position and the next"."""
+    older workers left the indexes out: a missing index means "the section at this position and the next"."""
     flow = []
     for position, raw in enumerate(ml_pairs):
         index_a = raw.get("index_a", position)
@@ -854,7 +821,7 @@ def assemble_flow(sections, ml_pairs):
             "order": position + 1,
             "index_a": index_a,
             "index_b": index_b,
-            "adjacent": index_b == index_a + 1,
+            "adjacent": False,   # no pair is judged as a transition between neighbours any more (2026-12-09); kept for readers of saved reports
             "section_a": sections[index_a]["name"],
             "section_b": sections[index_b]["name"],
             "pair_weight": scores["pair_weight"] if scores else None,
@@ -1152,10 +1119,10 @@ def _has_finding(pair):
 def _pair_with(flow, index, other=None):
     """The rated pair a finding about section `index` (and section `other`, when given) is recorded on. A pair that already holds
     another finding comes last: two unrelated findings on one pair were shown as one card, with the heading of one and the quotes of
-    the other (2026-11-29). Neighbouring pairs come first for a finding inside one section, where it is read in context."""
+    the other (2026-11-29). A finding inside one section goes on a pair that section belongs to; a section that is in no cross-section pair has none."""
     held = [pair for pair in flow if pair["scores"]["overall_coherence"] is not None
             and index in (pair["index_a"], pair["index_b"]) and (other is None or other in (pair["index_a"], pair["index_b"]))]
-    held.sort(key=lambda pair: (_has_finding(pair), pair.get("adjacent", True) is False, pair.get("order") or 0))
+    held.sort(key=lambda pair: (_has_finding(pair), pair.get("order") or 0))
     return held[0] if held else None
 
 
@@ -1658,7 +1625,7 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
     rule that reports results with no Methodology or no Conclusion does not run."""
     from services import gemini
     from services.v7_explain import (explain_batch, explain_pair, explain_summary, pair_cache_key,
-                                     suggest_bridges_batch, valid_cached_explanation)
+                                     valid_cached_explanation)
     from services.verdict_cache import VerdictCache
 
     from services import full_check
@@ -1763,31 +1730,8 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
             rechecks = [("Recheck", ordered[start:start + BATCH_MAX]) for start in range(0, len(ordered), BATCH_MAX)]
             gemini.expect_calls(len(rechecks))
             await asyncio.gather(*(second_opinion(group) for _, group in rechecks), return_exceptions=True)
-        # A loosely linked neighbor pair always gets linking sentences to add: when the main review wrote none, ask for
-        # just those (all pairs in ONE call), so a score that lost points to weak links never comes with an empty list.
-        loose = [p for p in flow if SUGGEST_LINKING_SENTENCES and p["explanation"] and p["explanation"].get("severity") == "None"
-                 and len(p["explanation"].get("bridges") or []) < 2 and weak_link(p)]
-        for round_number in range(BRIDGE_ROUNDS):   # pairs the request missed or whose sentences were already in the paper are asked again
-            pending = [p for p in loose if len(p["explanation"].get("bridges") or []) < 2]
-            if not pending:
-                break
-            # The first request always goes out, whatever the budget: a missing link shown in "To fix" must come with the sentences
-            # that fix it (2026-11-29: a scan over budget showed 3 missing links and an empty "To fix"). Repeats are extra.
-            if round_number > 0 and gemini.budget_left() < 2:
-                break
-            gemini.expect_calls(1)
-            try:
-                with gemini.purpose("linking sentences"):
-                    found = await asyncio.wait_for(suggest_bridges_batch(
-                        [{"id": p["order"], "role_a": p["section_a"], "text_a": sections[p["index_a"]]["text"],
-                          "role_b": p["section_b"], "text_b": sections[p["index_b"]]["text"]} for p in pending]), EXPLAIN_TIMEOUT)
-            except asyncio.TimeoutError:
-                found = {}
-                log.warning("Linking sentences for %s pairs took over %ss; skipped", len(pending), EXPLAIN_TIMEOUT)
-            for pair in pending:
-                pair["explanation"]["bridges"] = found.get(pair["order"]) or pair["explanation"].get("bridges") or []
         # Remember what was just decided, linking sentences included, for the next scan of the same text.
-        decided = [pair for pair in to_explain if pair["explanation"] and (pair in to_review or pair in loose)]
+        decided = [pair for pair in to_explain if pair["explanation"] and pair in to_review]
         await VerdictCache.save_many({keys[pair["order"]]: pair["explanation"] for pair in decided})
         apply_figure_conflicts(flow, sections)
         apply_stat_conflicts(flow, sections)
@@ -1876,35 +1820,6 @@ def analysis_quality(to_explain, unreviewed, whole_paper_check_ran):
             "whole_paper_check": whole_paper_check_ran if isinstance(whole_paper_check_ran, str) else ("ran" if whole_paper_check_ran else "skipped")}
 
 
-def weak_link(pair):
-    """A neighbouring pair weakly connected in at least one area (the "loose_link" check of manuscript_score): the model rated that
-    area below CHECK_PASS_AT. Only such a pair needs a sentence added between its parts; advice for any other pair would fix nothing."""
-    if pair.get("adjacent", True) is False or pair["scores"].get("overall_coherence") is None or not link_expected(pair):
-        return False
-    figures = pair.get("figures_in_sections", pair.get("numeric_applicable", True)) or pair.get("numeric_applicable")
-    return any(rating is not None and rating < CHECK_PASS_AT for key, rating in pair["scores"].items()
-               if key in DIMENSION_NAMES and (key != "numeric_consistency" or (figures and pair.get("numeric_applicable", True))))
-
-
-def enough_text_for_link(pair):
-    """Both parts have at least MIN_LINK_WORDS words (reports without word counts are treated as long enough)."""
-    return min(pair.get("words_a", MIN_LINK_WORDS), pair.get("words_b", MIN_LINK_WORDS)) >= MIN_LINK_WORDS
-
-
-# An abstract is a summary that stands on its own: no paper joins it to the next part with a linking sentence, so the pair after it is
-# never a missing link (2026-11-30: a PLOS ONE paper was told to link its Abstract to its Background).
-STANDALONE_PART = re.compile(r"(?i)^\s*(abstract|executive summary)(\s*\(\d+\))?\s*$")
-
-
-# A part that describes a design artefact of a system (its screens, diagrams, database or network), judged by its heading
-# (scoring-2026-11-30.9). Its text walks through an illustration ("The Splash Page is the first screen shown ..."), so a linking
-# sentence between it and the next part connects two illustration descriptions, which no reader needs (2026-12-01: "These system
-# requirements and architectural diagrams directly shape the visual layout ..." was suggested between Analysis-Design Phase and User
-# Interface Design). The pair is still reviewed for contradictions; only the missing link is not asked for.
-DESIGN_PART = re.compile(r"(?i)\b(?:user interface|interface design|ui design|ui/ux|storyboard|wireframes?|mock-?ups?|use case|"
-                         r"data ?flow diagram|dfd|entity relationship|erd|data dictionary|database (?:design|schema)|"
-                         r"network (?:design|model|topology|diagram|architecture)|system architecture|architecture diagram|"
-                         r"architectural design|functional decomposition|flowcharts?|context diagram|site ?map)\b")
 # A part that only describes or shows something: a description, a table, a diagram, a figure, a chart, a matrix or a screenshot, judged by
 # its heading (scoring-2026-12-02.5, owner decision 2026-12-02). Its text is supporting material, not an argument to rewrite, so no advice is given
 # under it and no linking sentence is asked for next to it. "Description of the Respondents" is not one: the word must end the heading.
@@ -1920,15 +1835,6 @@ def under_supporting_part(name):
     base = re.sub(r"\s*\(\d+\)\s*$", "", name or "").strip()
     return bool(SUPPORTING_PART.match(base))
 
-
-def link_expected(pair):
-    """A missing link can be judged: both parts are long enough, neither is a standalone abstract, and neither describes a design
-    artefact (DESIGN_PART). Captions, diagram descriptions and data-dictionary lines are already out of the text (descriptive_line),
-    so the link is judged on the research text that is left."""
-    names = (pair.get("section_a") or "", pair.get("section_b") or "")
-    return (enough_text_for_link(pair) and not any(STANDALONE_PART.match(name) for name in names)
-            and not any(DESIGN_PART.search(name) for name in names)
-            and not any(under_supporting_part(name) for name in names))
 
 
 CAPTION = re.compile(r"^(table|figure|fig\.|chart|graph|appendix|source|note)\s*[\dIVXivx:.]", re.IGNORECASE)
@@ -1961,7 +1867,7 @@ WHY_IT_MATTERS = {
     "methodology": "Results and conclusions are only credible when they come from the methods the paper describes.",
     "claims": "A claim the evidence does not support weakens the argument and is likely to be questioned at the defense.",
     "numeric": "Figures that disagree make readers doubt every number in the paper.",
-    "add": "A clear link between neighbouring sections helps the reader follow the argument. Where the two parts are weakly connected, the areas rated below 50% lose points.",
+    "add": "Adding what is missing helps the two sections agree.",
 }
 
 
@@ -2015,12 +1921,6 @@ def flatten_explanations(flow, sections=None):
         names = (pair["section_a"], pair["section_b"])
         score = round(pair["pair_score"] * 100, 2)
         explanation = explanation or {"highlighted_inconsistencies": [], "recommendations": [], "reference_list": []}
-        # Linking sentences to add come first: they connect the two sections, which is what moves the score.
-        bridges = [{"section": b["section"], "original_sentence": None, "issue": "", "kind": "add",
-                    "placement": b["placement"], "recommended_revision": b["sentence"],
-                    "anchor_sentence": anchor_sentence(sections[(pair["index_a"], pair["index_b"])[names.index(b["section"])]]["text"],
-                                                       b["placement"]) if sections and b["section"] in names else None}
-                   for b in (explanation.get("bridges", []) if weak_link(pair) else [])]
         fallback_category = recommendation_category(
             None, dict(pair["scores"], numeric_applicable=pair["numeric_applicable"]))
         pair_recommendations = sorted(explanation["recommendations"],
@@ -2057,7 +1957,7 @@ def flatten_explanations(flow, sections=None):
             seen_findings[(item["section"], norm(item["quote"]))] = findings[-1]
         number = 0
         shown_edits = repeated = 0
-        # Advice is only for serious inconsistencies: a pair graded Minor, a loose link or a clear pair gets none.
+        # Advice is only for serious inconsistencies: a pair graded Minor or a clear pair gets none.
         serious = (pair.get("severity") or explanation.get("severity")) in SERIOUS
         # A recommendation fixes a quoted sentence and says why. Both sections of a clashing pair cannot be rewritten toward each other,
         # so the fix goes on one side only: the later section when it has one. Linking sentences go on their own ends of the two sections.
@@ -2089,7 +1989,6 @@ def flatten_explanations(flow, sections=None):
         if len(sides) > 1:
             keep = names[1] if names[1] in sides else advice[0]["section"]
             advice = [item for item in advice if item["section"] == keep]
-        advice = bridges + advice   # linking sentences first: they connect the two sections, which is what moves the score
         why = {inc["section"]: inc.get("why") or inc.get("what") or "" for inc in explanation["highlighted_inconsistencies"] if inc.get("section")}
         what = {inc["section"]: inc.get("what") or "" for inc in explanation["highlighted_inconsistencies"] if inc.get("section")}
         # The other side of the problem: the sentence quoted from the section that is NOT being changed.

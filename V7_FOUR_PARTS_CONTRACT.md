@@ -1,5 +1,7 @@
 # v7 four-part scoring contract
 
+> **Note 2026-12-09.** The scoring rule described here is superseded: the score is points over cross-section checks only (no neighbour pairs); see `docs/SCORING.md` sections 32 to 38 and `docs/PAIRING.md`.
+
 The API computes this score for scans and `/analyze_v7`; the Modal worker still returns its raw score. `result_version` remains `v7`.
 
 | Field or behavior | Previous | Current | Reason |

@@ -183,52 +183,8 @@ def test_a_category_with_no_applicable_pair_is_na_and_left_out_of_the_average():
     assert breakdown["logical_support"]["exact"] == 62.5
 
 
-def test_a_loose_link_is_a_minor_issue_and_a_pair_the_ai_never_judged_keeps_its_rating():
-    """A weakly connected neighbouring pair with nothing quoted earns its rating (at most half a point) in every weak area, with a card
-    to link the two parts (scoring-2026-12-01.2, the rule of 2026-11-25). Far-apart pairs are meant to differ and still pass; a pair the AI could not
-    review still rests on the model's rating."""
-    neighbor = pair_for_score("None", "none", order=1, overall=0.4)
-    far = dict(pair_for_score("None", "none", order=2, overall=0.4), adjacent=False)
-    far_unreviewed = dict(pair_for_score(None, None, order=3, overall=0.4), adjacent=False)
-    _, breakdown = manuscript_score([neighbor, far, far_unreviewed])
-    context = breakdown["context_alignment"]
-    assert (context["items"], context["passed"]) == (3, 1)
-    assert [(f["order"], f["rule"], f["credit"]) for f in context["failures"]] == [(1, "loose_link", 0.5), (3, "ai_failed", 0.5)]   # rated 0.4: the nearest credit is 0.5 (12-02.4)
-    assert neighbor["score_trace"]["checks"]["context_alignment"]["rule"] == "loose_link"
-    assert far_unreviewed["score_trace"]["checks"]["context_alignment"]["status"] == "ai_failed" and context["estimated"] == 1
 
 
-def test_the_ai_reviews_own_grade_decides_the_contradiction_checks(monkeypatch):
-    claim = "The students reported that the tool improved every part of their writing."
-    sections = [{"name": n, "text": "enough words for a valid section " * 8 + claim} for n in "ABCDE"]
-    overall = [0.2, 0.5, 0.8, 0.3]
-    raw = [{"scores": {"pair_weight": 1, "overall_coherence": o, "objectives_alignment": o, "methodology_fit": o,
-                       "numeric_consistency": o, "claim_support": o}} for o in overall]
-    flow = assemble_flow(sections, raw)
-    verdicts = {"A": "Moderate", "B": "Critical", "C": "Minor", "D": "None"}
-
-    async def fake_pair(role_a, text_a, role_b, *_, **__):   # a graded verdict quotes both sections, as the severity rulebook requires
-        graded = verdicts[role_a] != "None"
-        return {"severity": verdicts[role_a], "failed_dimension": "none" if not graded else "claim_support", "coherence_scores": {},
-                "highlighted_inconsistencies": [{"section": role_b, "quote": "enough words", "what": "w", "why": "y"}] if graded else [],
-                "recommendations": [{"section": role_b, "original_sentence": claim, "issue": "Too broad.",   # shown, so it can cost points
-                                     "recommended_revision": "The students reported that the tool improved their writing."}] if graded else [],
-                "reference_list": [{"section": role_a, "sentence": "enough words"}] if graded else [], "bridges": []}
-
-    async def fake_summary(*_):
-        return None
-
-    monkeypatch.setattr(v7_explain, "explain_pair", fake_pair)
-    monkeypatch.setattr(v7_explain, "explain_summary", fake_summary)
-    asyncio.run(explain_flow(sections, flow))
-    assert [p["severity"] for p in flow] == ["Moderate", "Critical", "Minor", "None"]   # the review's grade stands
-    assert flow[1]["explanation"]["severity_rule"].startswith("Critical:")
-    score, breakdown = manuscript_score(flow)
-    logical = breakdown["logical_support"]
-    assert (logical["items"], logical["passed"], logical["issues"]) == (4, 0, 3)   # three contradictions and the weak link (0.3, earns 0.25)
-    # a contradiction in claims never spills over; the weak pairs (rated 0.2 and 0.3) both earn 0.25 in every area (12-02.4)
-    context = breakdown["context_alignment"]
-    assert [(f["order"], f["rule"], f["credit"]) for f in context["failures"]] == [(1, "loose_link", 0.25), (4, "loose_link", 0.25)]
 
 
 def test_failed_reviews_get_a_second_one_at_a_time_pass(monkeypatch):
@@ -276,70 +232,8 @@ def test_a_pair_that_takes_too_long_is_left_unreviewed_without_holding_the_other
     assert [p["severity"] for p in flow] == [None, "None"]   # A unreviewed, B reviewed
 
 
-def test_a_loosely_linked_neighbor_pair_gets_linking_sentences_even_when_the_main_review_wrote_none(monkeypatch):
-    monkeypatch.setattr(v7_scan, "SUGGEST_LINKING_SENTENCES", True)   # on by default; set here so the test does not depend on the environment
-    sections = [{"name": n, "text": "enough words for a valid section " * 8} for n in "ABCD"]
-    ratings = [0.4, 0.8, 0.45]   # A-B loose, B-C well linked (never reviewed), C-D loose: loose means points are lost (below 0.5)
-    raw = [{"scores": {"pair_weight": 1, "overall_coherence": o, "objectives_alignment": o, "methodology_fit": o,
-                       "numeric_consistency": o, "claim_support": o}} for o in ratings]
-    flow = assemble_flow(sections, raw)
-    asked = []
-
-    async def cleared_without_bridges(role_a, *_, **__):
-        return {"severity": "None", "failed_dimension": "none", "coherence_scores": {}, "highlighted_inconsistencies": [],
-                "recommendations": [], "reference_list": [], "bridges": []}
-
-    async def fake_bridges(items):
-        asked.append([(item["role_a"], item["role_b"]) for item in items])
-        return {item["id"]: [{"section": item["role_a"], "placement": "end", "sentence": f"{item['role_a']} sets up what {item['role_b']} applies."},
-                             {"section": item["role_b"], "placement": "start", "sentence": f"{item['role_b']} applies what {item['role_a']} sets up."}]
-                for item in items}
-
-    async def fake_summary(*_):
-        return None
-
-    monkeypatch.setattr(v7_explain, "explain_pair", cleared_without_bridges)
-    monkeypatch.setattr(v7_explain, "explain_summary", fake_summary)
-    monkeypatch.setattr(v7_explain, "suggest_bridges_batch", fake_bridges)
-    _, recommendations, _ = asyncio.run(explain_flow(sections, flow))
-    assert asked == [[("A", "B"), ("C", "D")]]                      # ONE call for both loose neighbor pairs, nothing for B-C
-    assert [len(p["explanation"]["bridges"]) for p in flow] == [2, 0, 2]   # the sentences are found for both loose pairs, none for the well linked one
-    assert len(recommendations) == 4 and all(r["kind"] == "add" for r in recommendations)   # and they are shown as suggestions, two per loose pair
-    assert [p["severity"] for p in flow] == ["None", "None", "None"]   # a suggestion is never a penalty
 
 
-def test_linking_sentences_are_still_written_when_the_scan_used_up_its_ai_budget(monkeypatch):
-    """2026-11-29: a scan over its request budget skipped them, so 3 missing links cost points and "To fix" was empty."""
-    monkeypatch.setattr(gemini, "budget_left", lambda: 0)
-    monkeypatch.setattr(v7_scan, "SUGGEST_LINKING_SENTENCES", True)   # on by default; set here so the test does not depend on the environment
-    sections = [{"name": n, "text": "enough words for a valid section " * 8} for n in "ABCD"]
-    ratings = [0.4, 0.8, 0.45]   # A-B loose, B-C well linked (never reviewed), C-D loose: loose means points are lost (below 0.5)
-    raw = [{"scores": {"pair_weight": 1, "overall_coherence": o, "objectives_alignment": o, "methodology_fit": o,
-                       "numeric_consistency": o, "claim_support": o}} for o in ratings]
-    flow = assemble_flow(sections, raw)
-    asked = []
-
-    async def cleared_without_bridges(role_a, *_, **__):
-        return {"severity": "None", "failed_dimension": "none", "coherence_scores": {}, "highlighted_inconsistencies": [],
-                "recommendations": [], "reference_list": [], "bridges": []}
-
-    async def fake_bridges(items):
-        asked.append([(item["role_a"], item["role_b"]) for item in items])
-        return {item["id"]: [{"section": item["role_a"], "placement": "end", "sentence": f"{item['role_a']} sets up what {item['role_b']} applies."},
-                             {"section": item["role_b"], "placement": "start", "sentence": f"{item['role_b']} applies what {item['role_a']} sets up."}]
-                for item in items}
-
-    async def fake_summary(*_):
-        return None
-
-    monkeypatch.setattr(v7_explain, "explain_pair", cleared_without_bridges)
-    monkeypatch.setattr(v7_explain, "explain_summary", fake_summary)
-    monkeypatch.setattr(v7_explain, "suggest_bridges_batch", fake_bridges)
-    _, recommendations, _ = asyncio.run(explain_flow(sections, flow))
-    assert asked == [[("A", "B"), ("C", "D")]]                      # ONE call for both loose neighbor pairs, nothing for B-C
-    assert [len(p["explanation"]["bridges"]) for p in flow] == [2, 0, 2]   # the sentences are found for both loose pairs, none for the well linked one
-    assert len(recommendations) == 4 and all(r["kind"] == "add" for r in recommendations)   # and they are shown as suggestions, two per loose pair
-    assert [p["severity"] for p in flow] == ["None", "None", "None"]   # a suggestion is never a penalty
 
 
 def pair_with(overall, order=1):
@@ -427,31 +321,8 @@ def test_a_cap_applies_only_when_one_is_set(monkeypatch):
     assert v7_scan.select_pairs_to_explain(strong) == []                                         # strong pairs are still never sent
 
 
-def test_every_counted_check_weighs_the_same_so_many_far_apart_groups_can_dilute_weak_flow():
-    """Option A (scoring-2026-11-29.2): area = points earned / checks counted. The trade-off, documented in docs/SCORING.md: three weak
-    neighbour checks among ten passing far-apart groups weigh 3/13 of the area (they weighed half under the old average of the two
-    rates). Role grouping keeps far-apart checks to at most one per role pair, which bounds this dilution."""
-    weak_flow = [pair_for_score(None, None, order=n, overall=0.4) for n in (1, 2, 3)]                    # three loose neighbor links the AI never reviewed
-    easy_far = [dict(pair_for_score("None", "none", order=n, overall=0.6), adjacent=False) for n in range(4, 14)]   # ten far pairs that pass
-    score, breakdown = manuscript_score(weak_flow + easy_far)
-    context = breakdown["context_alignment"]
-    assert (context["flow"], context["cross"]) == ({"items": 3, "passed": 0, "credit": 1.5},
-                                                   {"items": 10, "passed": 10, "credit": 10.0, "pairs": 10, "groups": 10})
-    assert (context["items"], context["passed"]) == (13, 10)
-    assert context["exact"] == round((1.5 + 10) / 13 * 100, 2) == 88.46   # 11.5 points / 13 checks (the old halves gave 75)
-    assert context["score"] == 88.0 and score == 88.0   # whole areas (12-01.3): the overall is worked out from 88, not 88.46
-    only_cross = [dict(pair_for_score("None", "none", order=1, overall=0.6), adjacent=False)]
-    assert manuscript_score(only_cross)[1]["context_alignment"]["score"] == 100.0                    # a single kind of check stands alone
 
 
-def test_a_category_with_fewer_than_three_checks_is_marked_limited():
-    one_miss_of_two = [pair_for_score(None, None, order=1, overall=0.4), pair_for_score("None", "none", order=2, overall=0.6)]
-    far = [dict(pair_for_score("None", "none", order=n, overall=0.6), adjacent=False) for n in (3, 4, 5)]
-    category = manuscript_score(one_miss_of_two + far)[1]["context_alignment"]
-    assert (category["flow"]["items"], category["cross"]["items"]) == (2, 3) and category["basis"] == "points_over_checks"
-    assert category["score"] == 90.0 and category["limited"] is False   # (0.5 + 1 + 3) / 5 checks; five checks are enough
-    few = manuscript_score(one_miss_of_two)[1]["context_alignment"]
-    assert few["score"] == 75.0 and few["limited"] is True              # (0.5 + 1) / 2: one check moves this a lot
 
 
 def test_a_category_with_only_one_kind_of_check_uses_that_kind_alone():
@@ -523,20 +394,6 @@ def test_the_same_sentence_reported_by_two_pairs_gives_one_finding_and_one_recom
     assert len(findings[0]["evidence_quotes"]) >= 2
 
 
-def test_the_points_shown_add_up_to_the_score():
-    """Every check is worth one point; a pass earns 1 and a failed check earns its credit. The score is made of exactly those points."""
-    def pair(order, adjacent, severity, rating):
-        scores = {k: rating for k in ("overall_coherence", "objectives_alignment", "methodology_fit", "numeric_consistency", "claim_support")}
-        return {"order": order, "section_a": "a", "section_b": "b", "adjacent": adjacent, "numeric_applicable": False, "scores": scores,
-                "severity": severity, "failed_dimension": "objectives_alignment" if severity else None}
-    flow = [pair(1, True, None, 0.9), pair(2, True, "Critical", 0.9), pair(3, True, "Minor", 0.9), pair(4, True, "Moderate", 0.9),
-            pair(5, False, None, 0.9), pair(6, False, None, 0.9), pair(7, False, "Minor", 0.9)]
-    _, breakdown = manuscript_score(flow)
-    entry = breakdown["context_alignment"]
-    assert entry["points"] == {"perfect": 3, "partial": 3, "zero": 1, "earned": 1.75 + 2.5, "total": 7}
-    assert entry["flow"]["credit"] == 1 + 0 + 0.5 + 0.25 and entry["cross"]["credit"] == 2.5
-    # Option A: the score is exactly the points earned over the checks counted
-    assert entry["exact"] == round((1.75 + 2.5) / 7 * 100, 2) == 60.71
 
 
 # ---- how complete the analysis was --------------------------------------------------------------------------------------
@@ -597,24 +454,8 @@ def test_explain_flow_reports_whole_paper_state(monkeypatch, state):
         assert status["whole_paper"] == {"chunks_total": 2, "chunks_read": 1, "compare": "failed", "confirm": "none"}
 
 
-def test_an_ai_cleared_neighbor_far_below_the_pass_mark_needs_the_subject_check_to_earn_its_point():
-    """Unrelated text has no contradiction to quote, so the AI clearing it is not enough (this is what let 96b74f3 score non-papers
-    100). Below 0.30 a cleared neighbour earns its point only once the subject check confirmed one study; until then it is an
-    estimate on the model's rating. Between 0.30 and 0.5 a loose link costs nothing. Far-apart chapters are meant to differ."""
-    unrelated = pair_for_score("None", "none", order=1, overall=0.15)
-    weak = pair_for_score("None", "none", order=2, overall=0.4)
-    far = dict(pair_for_score("None", "none", order=3, overall=0.15), adjacent=False)
-    context = manuscript_score([unrelated, weak, far])[1]["context_alignment"]
-    assert [(f["order"], f["rule"], f["credit"]) for f in context["failures"]] == [(1, "subject_not_checked", 0.25), (2, "loose_link", 0.5)]
-    assert context["passed"] == 1
-    checked = dict(unrelated, subject_checked=True)   # the AI confirmed one study: now it is an ordinary weak link, keeping its rating
-    failures = manuscript_score([checked, weak, far])[1]["context_alignment"]["failures"]
-    assert [(f["order"], f["rule"], f["credit"]) for f in failures] == [(1, "loose_link", 0.25), (2, "loose_link", 0.5)]
 
 
-def test_a_document_of_unrelated_sections_scores_low_instead_of_100():
-    bogus = [pair_for_score("None", "none", order=n, overall=0.15) for n in range(1, 6)]
-    assert manuscript_score(bogus)[0] == 25.0   # the subject check never confirmed one study, so each check earns the credit nearest to its low rating (0.15 -> 0.25)
 
 
 def test_the_scan_log_says_how_the_pairs_were_graded_and_how_much_advice_was_kept(monkeypatch, caplog):
@@ -691,16 +532,6 @@ def test_one_quoted_sentence_is_charged_at_its_most_serious_grade():
     assert manuscript_score([minor, critical])[1]["logical_support"]["score"] == 0
 
 
-@pytest.mark.parametrize("rating, adjacent, shown", [(0.4, True, 1), (0.6, True, 0), (0.4, False, 0)])
-def test_a_linking_sentence_is_advised_only_for_a_weak_neighbour_link_which_keeps_its_rating(rating, adjacent, shown):
-    pair = dict(pair_for_score("None", "none", overall=rating), adjacent=adjacent, index_a=0, index_b=1, pair_score=rating,
-                explanation={"severity": "None", "highlighted_inconsistencies": [], "recommendations": [], "reference_list": [],
-                             "bridges": [{"section": "S1", "placement": "end", "sentence": "This connects the two."}]})
-    _, recommendations = flatten_explanations([pair])
-    assert len(recommendations) == shown
-    assert all(item["severity"] == "Suggestion" and "rated below 50% lose points" in item["why_it_matters"] for item in recommendations)
-    # scoring-2026-12-02.4: every area rated 0.4 earns 0.5 of its one check, so the overall is 50
-    assert manuscript_score([pair])[0] == (50.0 if shown else 100.0)
 
 
 def test_a_typed_contents_page_is_not_read_as_sections():

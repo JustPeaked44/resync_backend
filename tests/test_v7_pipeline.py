@@ -62,10 +62,10 @@ def build_scan(monkeypatch, reuse_saved_sections=False, captured=None):
     def parse(*_):
         captured["parsed"] += 1
         return {"parsed_sections": sections, "section_order": list(sections),
-                "section_roles": {"Results": "results"}}
+                "section_roles": {"Related Studies": "methodology", "Results": "results"}}   # a cross-section pair: only those are compared
 
     def ml_v7(items):
-        captured["ml_sections"] = items
+        captured.setdefault("ml_sections", items)   # the first call is the whole paper; later calls rate one pair the API chose itself
         return {"pairs": [{"scores": {"overall_coherence": 0.6, "objectives_alignment": 0.7,
                                        "methodology_fit": 0.8, "numeric_consistency": 0.9,
                                        "claim_support": 0.5, "pair_weight": 0.4},
@@ -124,7 +124,7 @@ def build_scan(monkeypatch, reuse_saved_sections=False, captured=None):
             return None
         return {"manuscript_id": "earlier-scan", "raw_text": "raw manuscript",
                 "parse_result": {"parsed_sections": sections, "section_order": list(sections),
-                                 "section_roles": {"Results": "results"}, "structure": "headings"}}
+                                 "section_roles": {"Related Studies": "methodology", "Results": "results"}, "structure": "headings"}}
 
     async def no_batch(*_, **__):
         return {}   # this fake Gemini answers one pair at a time, so every pair falls back to its own review
@@ -190,7 +190,7 @@ def test_scan_contract_and_persistence_with_fakes(assembled_scan):
         {"name": "Results", "text": sections["Results"]}]
     assert [{"name": s["name"], "text": s["text"]} for s in payload["manuscript_sections"]] == [
         {"name": s["name"], "text": s["text"]} for s in captured["ml_sections"]]
-    assert payload["result_version"] == "v7" and payload["overall_coherence_score"] == 25.0  # results with no method part: Moderate in three areas, each keeping 0.25 of its one check (12-01.2); Numeric is N/A
+    assert payload["result_version"] == "v7" and payload["overall_coherence_score"] == 50.0  # (2026-12-09: now a cross pair with a Methodology part)  # results with no method part: Moderate in three areas, each keeping 0.25 of its one check (12-01.2); Numeric is N/A
     assert payload["score_breakdown"]["dimensions"] == {
         "objectives_alignment": 0.7, "methodology_fit": 0.8,
         "numeric_consistency": None, "claim_support": 0.5}
@@ -207,7 +207,7 @@ def test_scan_contract_and_persistence_with_fakes(assembled_scan):
     assert payload["ai_synthesis"]["summary"] == "The texts correlate partly."
     assert payload["ai_synthesis"]["strongest_pair"]["score"] == 66.67
     assert payload["ai_synthesis"]["strongest_pair"]["overall_coherence"] == 0.6
-    assert captured["save"]["coherence_score"] == 25.0
+    assert captured["save"]["coherence_score"] == 50.0
     assert captured["save"]["inconsistencies"][0]["inconsistency_id"] == payload["inconsistencies"][0]["inconsistency_id"]
 
 

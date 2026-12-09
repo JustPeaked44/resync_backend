@@ -1,7 +1,8 @@
 """Why each pair of sections is compared, what is checked between them, and exactly which text was compared.
 
-The pairs themselves are chosen by fixed rules (see PAIRING_RULES): every two neighbouring sections, and the far-apart
-sections whose roles must agree (CROSS_ROLE_PAIRS). The PyTorch model only RATES the pairs; it does not choose them. spaCy only
+The pairs themselves are chosen by fixed rules (see PAIRING_RULES): only the CROSS-SECTION pairs, the sections whose roles must
+agree (CROSS_ROLE_PAIRS) wherever they sit in the paper. Two sections that merely follow each other are NOT compared (owner decision
+2026-12-09, pairing-2026-12-09); a role pair that happens to sit next to each other still is, because the roles chose it. The PyTorch model only RATES the pairs; it does not choose them. spaCy only
 splits text into sentences (for the windows below). Gemini reviews the pairs the model rated as weak, plus the key far-apart
 pairs, and the pairs a user adds. Nothing here imports torch, so the API can explain a report without the ML worker.
 
@@ -17,7 +18,7 @@ import re
 from functools import lru_cache
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
-RULES_VERSION = "pairing-2026-11-28.2"
+RULES_VERSION = "pairing-2026-12-09"
 WINDOW_WORDS = 170
 MAX_USER_PAIRS = 10            # added pairs each cost one extra model rating, so a scan accepts at most this many
 
@@ -49,32 +50,17 @@ CROSS_ROLE_PAIRS = set(CROSS_RELATIONSHIPS)
 API_CROSS_ROLE_PAIRS = {frozenset(("results", "conclusion")), frozenset(("discussion", "conclusion"))}
 WORKER_CROSS_ROLE_PAIRS = CROSS_ROLE_PAIRS - API_CROSS_ROLE_PAIRS
 
-# What a transition between two neighbouring sections should do, for the role pairs where it can be said more precisely.
-NEIGHBOUR_RELATIONSHIPS: Dict[Tuple[str, str], str] = {
-    ("abstract", "introduction"): "The introduction opens the study the abstract summarised.",
-    ("introduction", "objectives"): "The objectives follow from the problem the introduction describes.",
-    ("introduction", "literature"): "The literature review builds on the problem the introduction raises.",
-    ("literature", "methodology"): "The methodology follows from the gaps and theories in the literature review.",
-    ("objectives", "methodology"): "The methodology sets out how the objectives will be met.",
-    ("methodology", "results"): "The results follow from the methods just described.",
-    ("results", "discussion"): "The discussion interprets the results just reported.",
-    ("discussion", "conclusion"): "The conclusion follows from the discussion.",
-    ("results", "conclusion"): "The conclusion follows from the results just reported.",
-}
-GENERIC_NEIGHBOUR = "The second section continues from where the first one ends, without a gap or contradiction in aims, methods, claims or figures."
-
 PAIRING_RULES = {
     "rules_version": RULES_VERSION,
     "chosen_by": "fixed rules (not by the model, not by spaCy)",
-    "neighbour_rule": "Every two sections that follow each other in the paper are compared, because the text should flow from one to the next.",
-    "cross_section_rule": "Two sections that are far apart are compared only when their roles must agree (for example objectives and conclusion).",
+    "cross_section_rule": "Two sections are compared only when their roles must agree (for example objectives and conclusion), wherever they sit in the paper, even right next to each other. Sections that merely follow each other are not compared.",
     "cross_section_grouping": ("Far-apart pairs are scored per role pair. When a paper has several sections with the same role (for example "
                                "three methodology subsections and two results subsections), all their pairs form one group that counts as ONE "
                                "check, scored at the lowest score in the group, so subsections do not inflate the number of checks."),
     "cross_section_pairs": [{"roles": sorted(pair), "checks": text} for pair, text in sorted(CROSS_RELATIONSHIPS.items(), key=lambda item: sorted(item[0]))],
-    "no_roles_rule": "When no section role is recognised, every pair of sections is compared.",
+    "no_roles_rule": "When no section role is recognised, every pair of sections that do not follow each other is compared.",
     "user_rule": "You can add up to {} pairs of your own and remove any pair before scanning; changed pairs are marked.".format(MAX_USER_PAIRS),
-    "compared_text": "The model reads about {} words of each section: the END of the first and the START of the second for neighbours, the START of both for far-apart pairs.".format(WINDOW_WORDS),
+    "compared_text": "The model reads about {} words of each section: the START of both sections.".format(WINDOW_WORDS),
     "roles": "A section's role comes from its heading, matched against the known academic headings (Introduction, Methodology, ...).",
     "model": "The PyTorch model rates every compared pair from 0 to 1 in four categories. It does not choose the pairs.",
     "spacy": "spaCy only splits text into sentences, so the compared text starts and ends on a sentence.",
@@ -153,7 +139,6 @@ def describe_pair(sections: List[Dict[str, Any]], roles: Dict[str, str], index_a
                   any_roles: bool, user_added: bool = False, whole_paper: bool = False) -> Dict[str, Any]:
     role_a, role_b = _role(sections, roles, index_a), _role(sections, roles, index_b)
     name_a, name_b = sections[index_a]["name"], sections[index_b]["name"]
-    neighbours = index_b == index_a + 1
     if whole_paper:
         kind = "whole_paper"
         reason = (f'Added because the check that reads the whole paper found statements in "{name_a}" and "{name_b}" '
@@ -163,18 +148,14 @@ def describe_pair(sections: List[Dict[str, Any]], roles: Dict[str, str], index_a
         kind = "user"
         reason = f'You added this pair, so "{name_a}" and "{name_b}" are compared although the pairing rules would not compare them.'
         checks = CROSS_RELATIONSHIPS.get(frozenset((role_a, role_b))) or "The two sections must agree on aims, methods, claims and figures."
-    elif neighbours:
-        kind = "neighbour"
-        reason = f'"{name_b}" comes right after "{name_a}" in the paper, so the text should flow from one to the other.'
-        checks = NEIGHBOUR_RELATIONSHIPS.get((role_a, role_b)) or GENERIC_NEIGHBOUR
     elif not any_roles:
         kind = "cross_section"
-        reason = "No section role was recognised in this paper, so every pair of sections is compared."
+        reason = "No section role was recognised in this paper, so every pair of sections that do not follow each other is compared."
         checks = "The two sections must agree on aims, methods, claims and figures."
     else:
         kind = "cross_section"
         reason = (f'"{name_a}" is the {ROLE_LABELS.get(role_a, role_a).lower()} and "{name_b}" is the '
-                  f'{ROLE_LABELS.get(role_b, role_b).lower()}. These must agree however far apart they are in the paper.')
+                  f'{ROLE_LABELS.get(role_b, role_b).lower()}. These must agree wherever they sit in the paper.')
         checks = CROSS_RELATIONSHIPS.get(frozenset((role_a, role_b))) or "The two sections must agree on aims, methods, claims and figures."
     return {"pair_type": kind, "pair_reason": reason, "relationship_checked": checks,
             "roles": {"section_a": role_a, "section_b": role_b}}
@@ -183,11 +164,10 @@ def describe_pair(sections: List[Dict[str, Any]], roles: Dict[str, str], index_a
 def compared_passages(sections: List[Dict[str, Any]], index_a: int, index_b: int) -> Dict[str, Any]:
     """The exact text the model rated for this pair, with where it sits in each section."""
     text_a, text_b = sections[index_a]["text"] or "", sections[index_b]["text"] or ""
-    neighbours = index_b == index_a + 1
-    window_a = tail_window(text_a) if neighbours else head_window(text_a)
+    window_a = head_window(text_a)   # every pair is compared on the start of both sections (no pair is judged as a transition any more)
     window_b = head_window(text_b)
     return {
-        "section_a": {"section": sections[index_a]["name"], "part": "end" if neighbours else "start", "text": window_a,
+        "section_a": {"section": sections[index_a]["name"], "part": "start", "text": window_a,
                       **locate(text_a, window_a)},
         "section_b": {"section": sections[index_b]["name"], "part": "start", "text": window_b, **locate(text_b, window_b)},
     }
@@ -253,21 +233,26 @@ def resolve_overrides(overrides: Optional[Dict[str, Any]], sections: List[Dict[s
 
 def default_pair(index_a: int, index_b: int, sections: List[Dict[str, Any]], roles: Dict[str, str], any_roles: bool) -> bool:
     """Would the pairing rules compare these two sections without any user choice?"""
-    if index_b == index_a + 1:
-        return True
     if not any_roles:
-        return True
+        return index_b != index_a + 1   # no roles: every pair except two sections that merely follow each other
     return frozenset((_role(sections, roles, index_a), _role(sections, roles, index_b))) in CROSS_ROLE_PAIRS
 
 
+def rule_pairs(sections: List[Dict[str, Any]], roles: Dict[str, str]) -> List[Tuple[int, int]]:
+    """Every pair the rules compare: the cross-section role pairs wherever they sit (also two sections that follow each other), or,
+    when no role is recognised, every pair that does not follow each other."""
+    any_roles = has_roles(sections, roles)
+    return [(i, j) for i in range(len(sections)) for j in range(i + 1, len(sections)) if default_pair(i, j, sections, roles, any_roles)]
+
+
 def rule_pairs_to_rate(sections: List[Dict[str, Any]], roles: Dict[str, str], have: Set[Tuple[int, int]]) -> List[Tuple[int, int]]:
-    """Pairs the rules require that the worker did not return: every neighbour pair (each part with the next, first to last, so none
-    is skipped), and the far-apart pairs of API_CROSS_ROLE_PAIRS (the worker does not know those rules yet)."""
-    neighbours = [(i, i + 1) for i in range(len(sections) - 1) if (i, i + 1) not in have]
-    if not has_roles(sections, roles):
-        return neighbours
-    return neighbours + [(i, j) for i in range(len(sections)) for j in range(i + 2, len(sections))
-                         if (i, j) not in have and frozenset((_role(sections, roles, i), _role(sections, roles, j))) in API_CROSS_ROLE_PAIRS]
+    """The pairs the rules require that were not rated yet (the API rates them itself, so the deployed worker needs no redeploy)."""
+    return [pair for pair in rule_pairs(sections, roles) if pair not in have]
+
+
+def pairable_sections(sections: List[Dict[str, Any]], roles: Dict[str, str]) -> int:
+    """How many sections belong to at least one pair the rules compare."""
+    return len({index for pair in rule_pairs(sections, roles) for index in pair})
 
 
 def group_key(pair: Dict[str, Any]) -> Tuple:
@@ -328,24 +313,21 @@ def pairing_summary(flow: List[Dict[str, Any]], sections: List[Dict[str, Any]], 
                 reason = "One of the sections has too little text to compare."
             elif not default_pair(i, j, sections, roles, any_roles):
                 role_a, role_b = _role(sections, roles, i), _role(sections, roles, j)
-                reason = (f"Not neighbours, and their roles ({ROLE_LABELS.get(role_a, role_a)} and {ROLE_LABELS.get(role_b, role_b)}) "
-                          "are not roles that must agree.")
+                reason = ("They follow each other and no section role was recognised, so they are not compared." if not any_roles else
+                          f"Their roles ({ROLE_LABELS.get(role_a, role_a)} and {ROLE_LABELS.get(role_b, role_b)}) are not roles that must agree.")
             else:
                 reason = "Left out of this report."
             not_compared.append({"section_a": sections[i]["name"], "section_b": sections[j]["name"], "reason": reason})
-    neighbours = sum(1 for pair in flow if pair.get("pair_type") == "neighbour")
     return {
         **PAIRING_RULES,
         "sections_compared": [{"name": section["name"], "role": _role(sections, roles, index)} for index, section in enumerate(sections)],
         "excluded_sections": excluded_sections,
         "pairs_compared": len(flow),
         "pairs_by_type": {kind: sum(1 for pair in flow if pair.get("pair_type") == kind)
-                          for kind in ("neighbour", "cross_section", "user", "whole_paper")},
-        "neighbour_pairs": neighbours,
+                          for kind in ("cross_section", "user", "whole_paper")},
         "pairs_not_compared": not_compared,
         "user_changes": {"added": [[sections[i]["name"], sections[j]["name"]] for i, j in sorted(overrides.get("include", set()))],
                          "removed": [[sections[i]["name"], sections[j]["name"]] for i, j in sorted(overrides.get("exclude", set()))],
                          "notes": overrides.get("notes", []),
-                         "warnings": ["You removed pairs of neighbouring sections, so the flow between them is not checked."]
-                         if any(j == i + 1 for i, j in overrides.get("exclude", set())) else []},
+                         "warnings": []},
     }

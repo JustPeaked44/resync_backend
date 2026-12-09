@@ -5,7 +5,7 @@ own, while a real contradiction, a methodology mismatch and a numeric disagreeme
 prose and captions is judged on its prose; a pair with nothing to judge costs nothing; and one problem is charged once."""
 from services import v7_scan
 from services.v7_scan import (assemble_flow, apply_figure_conflicts, clean_analysis_text, comparable_sections_report, descriptive_line,
-                              enforce_severity, link_expected, manuscript_score, senseless_recommendation)
+                              enforce_severity, manuscript_score, senseless_recommendation)
 
 PROSE = ("The researchers surveyed the students about how they write their research papers and what makes revising them difficult. "
          "Their answers show which parts of a manuscript most often disagree with one another. ")
@@ -101,16 +101,6 @@ def test_a_relevant_numeric_disagreement_is_still_detected():
 
 
 # 8. a pair mixing prose and captions is judged on its prose
-def test_a_pair_with_prose_and_captions_is_still_checked_for_a_missing_link():
-    raw = {"Results": (PROSE * 3) + "\nThe NOTIFICATION table stores the in-app notifications sent to users.",
-           "Discussion": "Figure 5 shows the bar chart of the responses.\n" + (PROSE * 3)}
-    kept, _ = comparable_sections_report(raw, list(raw), {"Results": "results", "Discussion": "discussion"})
-    pair = flow_of(kept, rating=0.3)[0]
-    pair.update(explanation={"severity": "None", "highlighted_inconsistencies": [], "recommendations": [], "bridges": []}, severity="None")
-    assert link_expected(pair)                                    # the check is not skipped because of the table description
-    _, breakdown = manuscript_score([pair])
-    assert pair["score_trace"]["checks"]["logical_support"]["rule"] == "loose_link"
-    assert breakdown["logical_support"]["score"] == 25.0          # a weak link between the two parts' prose (rated 0.3) earns 0.25
 
 
 # 9. nothing to judge
@@ -154,19 +144,6 @@ def test_a_data_dictionary_line_without_a_full_stop_is_filtered_only_at_the_end_
     assert cut in clean_analysis_text([{"name": "Results", "text": cut + "\nrespondents on every indicator of the study.\n" + PROSE}])[0]["text"]
 
 
-def test_no_missing_link_is_asked_of_a_part_that_describes_screens_or_diagrams():
-    """2026-12-01: a linking sentence was suggested between Analysis-Design Phase (a use case diagram walked through) and User Interface
-    Design (its screens described one by one). The pair is still reviewed for contradictions; only the missing link is not asked for."""
-    sections = [{"name": "Analysis-Design Phase", "text": PROSE * 3}, {"name": "User Interface Design", "text": PROSE * 3},
-                {"name": "Related Literature", "text": PROSE * 3}, {"name": "Related Studies", "text": PROSE * 3}]
-    design, _, research = flow_of(sections, rating=0.3)
-    assert not link_expected(design) and not v7_scan.weak_link(design)
-    assert link_expected(research)                                # a gap between two research parts is still a missing link
-    for pair in (design, research):
-        pair.update(explanation={"severity": "None", "highlighted_inconsistencies": [], "recommendations": [], "bridges": []}, severity="None")
-    manuscript_score([design, research])
-    assert design["score_trace"]["checks"]["logical_support"]["rule"] != "loose_link"
-    assert research["score_trace"]["checks"]["logical_support"]["rule"] == "loose_link"
 
 
 def test_the_ai_is_told_a_short_name_or_acronym_of_the_same_name_is_not_an_issue():

@@ -185,11 +185,20 @@ def test_nothing_unchosen_appears_anywhere_in_the_report(monkeypatch):
 
 
 def test_a_pair_is_only_compared_when_both_of_its_sections_are_chosen(monkeypatch):
-    result, seen = run_scan(monkeypatch, selected=["Introduction", "Methodology"])
+    # objectives and methodology follow each other, but their roles must agree, so they are a cross-section pair
+    result, seen = run_scan(monkeypatch, selected=["Objectives of the Study", "Methodology"])
     pairs = [(p["section_a"], p["section_b"]) for p in result["manuscript_flow"]]
-    assert pairs == [("Introduction", "Methodology")]
+    assert pairs == [("Objectives of the Study", "Methodology")]
     for a, b in pairs:
-        assert {a, b} <= {"Introduction", "Methodology"}
+        assert {a, b} <= {"Objectives of the Study", "Methodology"}
+
+
+def test_two_chosen_sections_whose_roles_need_not_agree_have_nothing_to_compare(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as caught:
+        run_scan(monkeypatch, selected=["Introduction", "Methodology"])
+    assert caught.value.status_code == 422 and "nothing to be compared with" in caught.value.detail
 
 
 def test_the_reference_list_is_audited_only_when_it_is_chosen(monkeypatch):

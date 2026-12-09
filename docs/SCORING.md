@@ -1,8 +1,8 @@
 # How Resync scores a manuscript
 
-Scoring version: `scoring-2026-12-02.5` (stored in every report as `scoring.scoring_version`, and shown in the score explanation and in the PDF).
+Scoring version: `scoring-2026-12-09` (stored in every report as `scoring.scoring_version`, and shown in the score explanation and in the PDF).
 
-The newest rules are in the last sections (32 onward; the credits a check can earn are in section 36); where an earlier section disagrees with them, the newest one applies.
+The newest rules are in the last sections (32 onward; the credits a check can earn are in section 36; neighbour checks were removed in section 38); where an earlier section disagrees with them, the newest one applies.
 
 A report keeps the rules it was scored with. A report made with older rules says so ("Newer rules exist: scan again to use them"), so its numbers are never mistaken for the current rules. Bump `SCORING_VERSION` in `services/v7_scan.py` and `CURRENT_SCORING_VERSION` in the frontend (`src/screens/results/traceability.ts`) together on every rule change.
 
@@ -397,6 +397,8 @@ The comparison script is `resync_why_tmp/formula_compare.py` (not part of the ap
 
 ## 14. A missing link is decided by the whole pair (`scoring-2026-11-29.3`)
 
+> **Superseded 2026-12-09 (documentation note; the text below is kept for history).** The missing-link rule no longer exists. Owner decision 2026-12-09, [section 38](#38-only-cross-section-pairs-are-compared-and-scored-scoring-2026-12-09-owner-decision-2026-12-09): two sections that merely follow each other are no longer compared, so there are no neighbour checks, weak links or linking sentences. Where this section disagrees, section 38 applies.
+
 Before this version, a neighbouring pair was flagged as a missing link when **any one area** was rated below 0.5, even when the AI found nothing wrong and the pair read fine overall. On a real thesis scan, Discussion part 2 → Conclusions (overall 0.58) was flagged because its Operational rating alone was 0.45. Its recommended "linking sentence" was generic.
 
 **The rule now:** a missing link needs the **pair's overall rating below 0.5**. It costs 0.5 in Context, Operational and Logical, because it is about how ideas flow. It does not cost in Numbers & data: whether the figures agree does not depend on a transition. The same test decides the linking-sentence recommendation, so every flagged pair both loses its half point and gets its sentence. (Since `scoring-2026-11-29.7` the half point is lost in Logical Support only: section 19.)
@@ -472,6 +474,8 @@ in the abstract, the rest in the introduction).
 
 ## 19. A missing link costs in Logical Support only (`scoring-2026-11-29.7`)
 
+> **Superseded 2026-12-09 (documentation note; the text below is kept for history).** The missing-link rule no longer exists. Owner decision 2026-12-09, [section 38](#38-only-cross-section-pairs-are-compared-and-scored-scoring-2026-12-09-owner-decision-2026-12-09): two sections that merely follow each other are no longer compared, so there are no neighbour checks, weak links or linking sentences. Where this section disagrees, section 38 applies.
+
 **Three areas showed the same score for one problem.** A nursing thesis scored Context 96.67, Operational 96.67 and Logical 96.67. All
 three had 30 checks, and the only points lost were the same two missing links (Rationale of the Study → Theoretical Background, Research
 Design → Dry Run Procedure), each charged half a point in all three areas. The four areas measure different things, so one problem
@@ -483,6 +487,8 @@ Context 100, Operational 100, Evidence 100, Logical 29 ÷ 30 = 96.67, overall 99
 decided (overall rating below 0.5, both parts at least 40 words) and its linking-sentence recommendation are unchanged.
 
 ## 20. A missing link is a writing tip, not a point lost (`scoring-2026-11-29.8`)
+
+> **Superseded 2026-12-09 (documentation note; the text below is kept for history).** The missing-link tip no longer exists. Owner decision 2026-12-09, [section 38](#38-only-cross-section-pairs-are-compared-and-scored-scoring-2026-12-09-owner-decision-2026-12-09): two sections that merely follow each other are no longer compared, so there are no neighbour checks, weak links or linking sentences. Where this section disagrees, section 38 applies.
 
 **The goal of the score is to check that the parts of a paper agree** (the aims, methods, results, conclusion and abstract say the same
 thing). A missing link is about writing: two neighbouring parts with no sentence joining them. The fix is a linking sentence, and a
@@ -689,6 +695,8 @@ an impact on their success" in a correlational study (Moderate, capped at 84).
 
 ## 26. Main parts only, every neighbour, a stricter Minor review, and findings in paper order (`scoring-2026-11-30.5`, prompt 12)
 
+> **Superseded 2026-12-09 (documentation note; the text below is kept for history).** Only its statement that every neighbour pair is rated no longer applies. Owner decision 2026-12-09, [section 38](#38-only-cross-section-pairs-are-compared-and-scored-scoring-2026-12-09-owner-decision-2026-12-09): two sections that merely follow each other are no longer compared, so there are no neighbour checks, weak links or linking sentences. Where this section disagrees, section 38 applies.
+
 **Only the main parts are compared** (`MAIN_PART_ROLES`, `MIN_PART_WORDS`, `MIN_OTHER_PART_WORDS` in `services/v7_scan.py`). A part
 needs 15 words when it is a main part (Abstract, Introduction, Objectives, Literature, Methodology, Results, Discussion, Conclusion,
 Recommendations, Limitations) and 40 words otherwise. What this leaves out on the local test files: table labels ("Variables r-value
@@ -779,6 +787,8 @@ prose and captions, insufficient evidence, one problem charged once) and that a 
 
 ## 30. No missing link asked of a design-description part (`scoring-2026-11-30.9`)
 
+> **Superseded 2026-12-09 (documentation note; the text below is kept for history).** The missing-link rule no longer exists, so this exception has nothing to apply to. Owner decision 2026-12-09, [section 38](#38-only-cross-section-pairs-are-compared-and-scored-scoring-2026-12-09-owner-decision-2026-12-09): two sections that merely follow each other are no longer compared, so there are no neighbour checks, weak links or linking sentences. Where this section disagrees, section 38 applies.
+
 A linking sentence was suggested between Analysis-Design Phase (a use case diagram walked through) and User Interface Design (its
 screens described one by one): "These system requirements and architectural diagrams directly shape the visual layout ...". Such parts
 describe an illustration, so a sentence joining them helps no reader. A part whose heading names a design artefact (`DESIGN_PART`:
@@ -809,6 +819,8 @@ So "Where points were lost" and "To fix" always list the same problems (missing 
 own linking-sentence card).
 
 ## 32. Points over checks again; weak neighbours lose points in every area (`scoring-2026-12-01.2`)
+
+> **Superseded 2026-12-09 (documentation note; the text below is kept for history).** Only the weak-neighbour (loose link) part no longer applies; points over checks stays. Owner decision 2026-12-09, [section 38](#38-only-cross-section-pairs-are-compared-and-scored-scoring-2026-12-09-owner-decision-2026-12-09): two sections that merely follow each other are no longer compared, so there are no neighbour checks, weak links or linking sentences. Where this section disagrees, section 38 applies.
 
 Owner decision 2026-12-01: with a fixed cost per quoted problem (sections 24-31), an area with nothing quoted always showed 100. The
 area score is points earned / checks counted again, as in `scoring-2026-11-29.6` (sections 10-12): a check earns 1 point when the parts
@@ -928,6 +940,19 @@ whether the parts of the paper agree.
 - Existing rules stay: a sentence found only in a table row, a caption, a figure or diagram description and a data-dictionary entry are
   never advised (section 31).
 - A pair whose advice is all removed this way loses nothing and is not listed (the rule of section 33: every point lost has a card).
+
+## 38. Only cross-section pairs are compared and scored (`scoring-2026-12-09`, owner decision 2026-12-09)
+
+Owner decision (the owner's words: "only the cross section should show now, no more neighbouring, so not just hiding but removing the neighbouring"). Pairing rules: `pairing-2026-12-09` (`docs/PAIRING.md`).
+
+- **What is removed.** A pair of two sections that merely follow each other (`pair_type: "neighbour"`) is no longer rated, kept, reviewed by the AI, scored, recommended on, stored or shown. The Modal worker was not redeployed and still returns them; the API drops them after the worker call. The `flow` part of every category, `flow_score`, the neighbour counts, the lowest-neighbour logic, the `loose_link` and `subject_not_checked` rules, the weak-link cards and the linking sentences ("bridges") are gone.
+- **What stays.** Every check earns 1.0, 0.5, 0.25 or 0.0; no score caps (`SCORE_CAPS = ()`); pairs are grouped by role pair and count once, at their lowest credit; Numbers & data is N/A when no pair holds figures; the overall is the average of the applicable categories, rounded up.
+- **The score now.** A category is the points its cross-section checks earned over the cross-section groups counted, times 100. There is no second kind of check, so `score_breakdown.dimension_breakdown[...]` has `cross` but no `flow`.
+- **A role pair next to each other** (for example results then conclusion) is still a cross-section pair; the API rates it itself on the start of both sections. With no section role recognised, only pairs that do not follow each other are compared. A finding inside one section goes on a cross-section pair that section belongs to; a section that is in no such pair has none.
+- **Section selection** still applies: a pair is checked only when both its sections are chosen; fewer than two sections that belong to a pair give a clear message.
+- **Scores change on purpose.** Paper 11 (the recorded paper) scored 95 with its 13 pairs under `scoring-2026-12-02.5` (context 96.15, operational 88.46, evidence 100, logical 96.15) and scores 97 with its 7 cross-section pairs (context 100, operational 85.71, evidence 100, logical 100). Both results are kept in `tests/fixtures/score_regression_golden.json`.
+- **Old saved reports** keep the score they were saved with; the web app shows them without their neighbour pairs, so their pair lists no longer add up to that stored score.
+- **Calibration.** Nothing here touches `CALIBRATION` (it only fills the legacy `dimensions` field).
 
 ## Template uploads (not part of the score)
 

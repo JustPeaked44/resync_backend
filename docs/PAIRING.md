@@ -25,8 +25,9 @@ The code is in `services/pairing.py`, `services/v7_scan.py` (`comparable_section
 
 ## Step 2: which pairs are compared
 
-1. **Neighbouring pairs (`pair_type: "neighbour"`).** Every two sections that follow each other are compared, because the text should flow from one to the next.
-2. **Cross-section pairs (`pair_type: "cross_section"`).** Two sections that are far apart are compared only when their roles must agree. Each role pair in the table below comes with the relationship that is checked:
+**Only cross-section pairs are compared** (owner decision 2026-12-09, `pairing-2026-12-09`, `scoring-2026-12-09`). Two sections that merely follow each other are not rated, kept, reviewed by the AI, scored, recommended on, stored or shown; the neighbour pairs (`pair_type: "neighbour"`) of earlier versions are gone, and an old saved report is shown without them. The model worker on Modal was not redeployed and still returns neighbour pairs, so the API drops them after the worker call (`main._apply_pair_overrides`).
+
+**Cross-section pairs (`pair_type: "cross_section"`).** Two sections are compared when their roles must agree, wherever they sit in the paper. A role pair that happens to sit next to each other (for example results then conclusion) is still a cross-section pair, because the roles chose it, not their position; the API rates those itself, on the start of both sections. When no section role is recognised, every pair of sections that do not follow each other is compared (two sections that follow each other are still left out). Each role pair in the table below comes with the relationship that is checked: Each role pair in the table below comes with the relationship that is checked:
 
 | Roles | What is checked |
 |---|---|
@@ -69,8 +70,7 @@ check**, at the **lowest** score in the group (`pairing.group_key`). Every pair 
 
 The model reads about 170 words of each section:
 
-- **Neighbouring pairs:** the end of the first section against the start of the second, because that is where the link between them lives.
-- **Every other pair:** the start of both sections, which carries each section's topic.
+- **Every pair:** the start of both sections, which carries each section's topic. (Before 2026-12-09 neighbouring pairs were read at the end of the first section; there are no such pairs any more.)
 
 Each pair carries the exact text in `compared_passages`, with its location: `paragraph_start`, `paragraph_end`, `char_start` and `char_end` inside each section.
 
@@ -98,7 +98,7 @@ A scan request can carry pair choices as `pair_overrides`. Upload endpoints take
 - **Adding pairs.** Up to 10 pairs can be added. An added pair is rated exactly as the rules rate a far-apart pair (the start of each section), it is always reviewed by the AI, and it is marked `user_modified: "included"`.
 - **Adding a pair the rules already compare.** Nothing changes, and the pair is not marked.
 - **Removing pairs.** A removed pair is neither compared nor scored. It appears in `pairs_not_compared` as "You removed this pair."
-- **Removing neighbouring pairs.** This adds a warning, because the flow between those sections is then not checked.
+- **Choosing two sections the rules do not compare** (for example two that follow each other with no roles that must agree) is an added pair, marked as yours. With a section selection, a pair is compared only when both its sections are chosen, and fewer than two sections that belong to a pair give a clear message instead of a scan.
 - **A pair both added and removed.** It is removed.
 
 ## Reproducibility

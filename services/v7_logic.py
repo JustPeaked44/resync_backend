@@ -26,12 +26,12 @@ MIN_WORDS = 5
 # The model reads about 256 tokens, which is a fraction of a real section. A link between two sections lives at their
 # boundary, so each pair is rated on the END of the first section against the START of the next (not start vs start).
 WINDOW_WORDS = 170
-# Every pair worth judging goes on to the AI review: all neighboring sections, and all far-apart sections that are supposed
-# to agree. Set HOLISTIC_PAIR_LIMIT to a number to keep only that many of the lowest-rated pairs (0 or unset: no limit).
+# Every pair worth judging goes on to the AI review: the cross-section pairs, the sections whose roles are supposed to agree wherever
+# they sit (owner decision 2026-12-09: two sections that merely follow each other are no longer compared). Set HOLISTIC_PAIR_LIMIT to a
+# number to keep only that many of the lowest-rated pairs (0 or unset: no limit).
 HOLISTIC_PAIR_LIMIT = int(os.getenv("HOLISTIC_PAIR_LIMIT", "0")) or None
-NEIGHBOR_SLOTS = int(os.getenv("NEIGHBOR_SLOTS", "8"))   # only used with a limit: slots kept for the weakest neighbor transitions
 # "lowest" keeps the lowest-rated pairs overall; on real theses those are all pairs of sections about different topics
-# (nothing to contradict), so the default "balanced" keeps every transition and the cross-chapter pairs that should agree.
+# (nothing to contradict), so the default "balanced" keeps the cross-chapter pairs that should agree.
 HOLISTIC_SELECTION = os.getenv("HOLISTIC_SELECTION", "balanced")
 # Section roles that are supposed to agree with each other even when they are far apart in the paper.
 CROSS_ROLE_PAIRS = {frozenset(pair) for pair in (
@@ -175,46 +175,27 @@ def _score_embeddings(model: MultiHeadMiniLM_v7, embed_a: "torch.Tensor", embed_
 
 
 def _select_pairs(items: List[tuple], sections: List[dict]) -> List[tuple]:
-    """The (pair, scores) items to review: every neighbor pair and every far-apart pair that should agree, lowest-rated first
-    within each group; cut to HOLISTIC_PAIR_LIMIT only when that limit is set."""
+    """The (pair, scores) items to review: the cross-section pairs only, lowest-rated first; cut to HOLISTIC_PAIR_LIMIT only when
+    that limit is set. A pair is a cross-section pair by its roles, so two role-matched sections that follow each other are kept; when
+    no section has a role, every pair of sections that do not follow each other is kept; two sections that merely follow each other are
+    dropped. A request for ONE pair (two sections) is always answered: the API uses it to rate a pair it chose itself."""
     lowest_first = lambda item: (item[1]["overall_coherence"], item[0])
-    if HOLISTIC_SELECTION == "lowest":
-        return sorted(items, key=lowest_first)[:HOLISTIC_PAIR_LIMIT]   # no limit: all of them
-    near = sorted((item for item in items if item[0][1] == item[0][0] + 1), key=lowest_first)
-    far = [item for item in items if item[0][1] != item[0][0] + 1]
+    if len(sections) == 2:
+        return sorted(items, key=lowest_first)
     role = lambda index: sections[index].get("role")
-    if any(role(index) for index in range(len(sections))):   # keep only the cross-chapter pairs that should agree
-        far = [item for item in far if frozenset((role(item[0][0]), role(item[0][1]))) in CROSS_ROLE_PAIRS]
-    far.sort(key=lowest_first)
-    if HOLISTIC_PAIR_LIMIT is None:
-        return near + far
-    near_target = min(len(near), NEIGHBOR_SLOTS, HOLISTIC_PAIR_LIMIT)
-    far_take = max(0, min(len(far), HOLISTIC_PAIR_LIMIT - near_target))
-    near_take = max(0, min(len(near), HOLISTIC_PAIR_LIMIT - far_take))
-    return near[:near_take] + far[:far_take]
-
-
-def _transition_averages(sections: List[dict], combos: List[tuple], rated: List[Dict[str, float]]) -> Dict[str, Optional[float]]:
-    """The raw average rating of EVERY neighbor transition for each dimension (not just the kept ones), so the score has a
-    fair starting point that does not depend on how many pairs the AI review sees. Numeric consistency only counts
-    transitions where both sections have figures; None when there is nothing to average."""
-    values: Dict[str, List[float]] = {key: [] for key in SCORE_KEYS if key != "pair_weight"}
-    for (i, j), scores in zip(combos, rated):
-        if j != i + 1:
-            continue
-        has_figures = numeric_applicable(sections[i]["text"], sections[j]["text"])
-        for key in values:
-            if key != "numeric_consistency" or has_figures:
-                values[key].append(scores[key])
-    return {key: (sum(items) / len(items) if items else None) for key, items in values.items()}
+    if any(role(index) for index in range(len(sections))):
+        keep = [item for item in items if frozenset((role(item[0][0]), role(item[0][1]))) in CROSS_ROLE_PAIRS]
+    else:
+        keep = [item for item in items if item[0][1] != item[0][0] + 1]
+    keep.sort(key=lowest_first)
+    return keep[:HOLISTIC_PAIR_LIMIT] if HOLISTIC_PAIR_LIMIT is not None else keep
 
 
 def analyze_manuscript(sections: List[dict]) -> dict:
     """Holistic analysis: rates EVERY pair of sections (itertools.combinations), then keeps every pair worth judging.
 
-    A pair of neighbors is rated on the end of the first against the start of the next (the transition); any other pair
-    on the starts of both, which carry each section's topic. The pairs worth judging go on to the AI review (see
-    _select_pairs), in batches. sections: [{"name", "text"}]; kept pairs come back in manuscript order.
+    Every pair is rated on the starts of both sections, which carry each section's topic. The pairs worth judging (the cross-section
+    pairs) go on to the AI review (see _select_pairs), in batches. sections: [{"name", "text"}]; kept pairs come back in manuscript order.
     """
     model = get_model()
     usable = [index for index, section in enumerate(sections) if len((section["text"] or "").split()) >= MIN_WORDS]
@@ -222,25 +203,18 @@ def analyze_manuscript(sections: List[dict]) -> dict:
     if not combos:
         return {"manuscript_score": None, "pairs": [], "pairs_considered": 0}
     heads = {index: head_window(sections[index]["text"]) for index in usable}
-    tails = {index: tail_window(sections[index]["text"]) for index in usable}
     order = {index: row for row, index in enumerate(usable)}
     head_vectors = _embed(model, [heads[index] for index in usable])
-    tail_vectors = _embed(model, [tails[index] for index in usable])
-    embed_a = torch.stack([(tail_vectors if j == i + 1 else head_vectors)[order[i]] for i, j in combos])
+    embed_a = torch.stack([head_vectors[order[i]] for i, _ in combos])
     embed_b = torch.stack([head_vectors[order[j]] for _, j in combos])
     rated = _score_embeddings(model, embed_a, embed_b)
 
     ranked = _select_pairs(list(zip(combos, rated)), sections)
     pairs: List[dict] = []
     for (i, j), scores in sorted(ranked, key=lambda item: item[0]):
-        adjacent = j == i + 1
-        entry = {"index_a": i, "index_b": j, "adjacent": adjacent,
+        entry = {"index_a": i, "index_b": j, "adjacent": False,
                  "section_a": sections[i]["name"], "section_b": sections[j]["name"],
                  "scores": scores, "culprits_a": [], "culprits_b": []}
-        if adjacent and scores["overall_coherence"] < CULPRIT_THRESHOLD:  # sentence hints for transitions only
-            culprits = get_culprit_sentences(tails[i], heads[j], scores["overall_coherence"], model)
-            entry["culprits_a"], entry["culprits_b"] = culprits["a"], culprits["b"]
         pairs.append(entry)
     return {"manuscript_score": calculate_manuscript_score([pair["scores"] for pair in pairs]),
-            "pairs": pairs, "pairs_considered": len(combos),
-            "transition_averages": _transition_averages(sections, combos, rated)}
+            "pairs": pairs, "pairs_considered": len(combos)}

@@ -196,25 +196,6 @@ def test_a_pair_the_ai_could_not_judge_is_asked_again_next_time(monkeypatch, ai)
     assert ai.asked == [[1], [2], [3]] and severities(flow2) == ["None", "None", "None"]   # nothing unreviewed was remembered
 
 
-def test_a_loosely_linked_neighbor_pair_with_only_one_linking_sentence_is_completed_to_two(monkeypatch, ai):
-    monkeypatch.setattr(v7_scan, "SUGGEST_LINKING_SENTENCES", True)   # linking sentences are off by default
-    sections, flow = paper(["alpha words here", "beta words here", "gamma words here", "delta words here"])
-    asked_for = []
-
-    async def one_bridge(items):
-        return {item["id"]: verdict("None", bridges=[{"section": item["role_a"], "placement": "end", "sentence": "only one"}]) for item in items}
-
-    async def completes(items):
-        asked_for.extend(item["id"] for item in items)
-        return {item["id"]: [{"section": item["role_a"], "placement": "end", "sentence": "first"},
-                             {"section": item["role_b"], "placement": "start", "sentence": "second"}] for item in items}
-
-    monkeypatch.setattr(v7_explain, "explain_batch", one_bridge)
-    monkeypatch.setattr(v7_explain, "suggest_bridges_batch", completes)
-    flow[1]["scores"].update({key: 0.45 for key in flow[1]["scores"] if key != "pair_weight"})   # the second pair is weak in every area too
-    asyncio.run(explain_flow(sections, flow))
-    assert sorted(asked_for) == [1, 2]                         # the two pairs that lose points for a weak link; the 0.7 pair needs none
-    assert [len(p["explanation"]["bridges"]) for p in flow[:2]] == [2, 2]
 
 
 def test_a_contradiction_the_second_review_misses_is_lowered_one_grade(monkeypatch, ai):
@@ -247,26 +228,6 @@ def test_when_the_second_review_cannot_run_the_first_verdict_stands(monkeypatch,
     assert severities(flow) == ["Minor", "Minor", "Minor"]       # unconfirmed is not denied
 
 
-def test_pairs_missing_linking_sentences_are_asked_again_until_they_have_both(monkeypatch, ai):
-    monkeypatch.setattr(v7_scan, "SUGGEST_LINKING_SENTENCES", True)   # linking sentences are off by default
-    sections, flow = paper(["alpha words here", "beta words here", "gamma words here", "delta words here"])
-    rounds = []
-
-    async def no_bridges(items):
-        return {item["id"]: verdict("None") for item in items}
-
-    async def partial(items):
-        rounds.append(sorted(item["id"] for item in items))
-        done = {} if len(rounds) == 1 else {item["id"]: [{"section": item["role_a"], "placement": "end", "sentence": "first"},
-                                                         {"section": item["role_b"], "placement": "start", "sentence": "second"}] for item in items}
-        return dict(list(done.items())[:1]) if len(rounds) == 2 and len(done) > 1 else done   # round 2 only covers one pair
-
-    monkeypatch.setattr(v7_explain, "explain_batch", no_bridges)
-    monkeypatch.setattr(v7_explain, "suggest_bridges_batch", partial)
-    flow[1]["scores"].update({key: 0.45 for key in flow[1]["scores"] if key != "pair_weight"})   # the second pair is weak in every area too
-    asyncio.run(explain_flow(sections, flow))
-    assert rounds == [[1, 2], [1, 2], [2]]                     # each round asks only for the pairs still short
-    assert [len(p["explanation"]["bridges"]) for p in flow[:2]] == [2, 2]
 
 
 def test_user_scoped_keys_and_cache_layers(monkeypatch, on):

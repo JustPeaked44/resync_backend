@@ -423,10 +423,11 @@ async def analyze_v7(req: V7AnalyzeRequest, user_id: str = Depends(get_authentic
             logger.exception("v7 analysis failed")
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="v7 model is unavailable.")
 
-        manuscript_flow = assemble_flow(sections, result["pairs"])
+        roles = {section["name"]: section.get("role") for section in sections if section.get("role")}
+        manuscript_flow = assemble_flow(sections, await _apply_pair_overrides(result["pairs"], sections, {"include": {(0, 1)} if len(sections) == 2 and not roles else set(), "exclude": set(), "notes": []}, roles))   # two sections sent directly are the pair asked for
         findings, recommendations, synthesis = await explain_flow(sections, manuscript_flow)
     dimensions, dimension_weights = model_averages(manuscript_flow)
-    score, breakdown = manuscript_score(manuscript_flow, result.get("transition_averages"))
+    score, breakdown = manuscript_score(manuscript_flow)
     return {"result_version": "v7", "manuscript_score": score, "dimension_breakdown": breakdown,
             "dimensions": dimensions, "dimension_weights": dimension_weights,
             "manuscript_flow": manuscript_flow, "inconsistencies": findings,
@@ -907,7 +908,7 @@ async def _execute_scan_pipeline(
     section_order: List[str] = parse_result.get("section_order", list(parsed_sections))
     section_roles: Dict[str, str] = parse_result.get("section_roles", {})
 
-    # Score physical neighbors after merging repeated literal headings.
+    # Sections after merging repeated literal headings.
     # A reference list is not prose, so it has no meaningful link to the section before it.
     sections, excluded_sections = comparable_sections_report(parsed_sections, section_order, section_roles)
     # The person's choice of sections is applied here, once: everything below (objective detection, pairs, the model, the AI
@@ -928,6 +929,10 @@ async def _execute_scan_pipeline(
     section_roles, paper_objective = objective_info["roles"], objective_info["objective"]
     _v7_explain.PAPER_OBJECTIVE.set(paper_objective)
     pair_choices = pairing.resolve_overrides(req.pair_overrides, sections)
+    if selection_info["active"] and pairing.pairable_sections(sections, section_roles) < section_selection.MIN_SECTIONS:
+        # only sections whose roles must agree are compared, so two chosen sections can still have nothing to be compared with
+        logger.info("Scan %s refused: the selected sections have no pair to compare", analysis_run_id)
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=section_selection.NOT_PAIRABLE_MESSAGE)
     # The citation audit is network-bound and independent of the model, so it starts now and runs while the local
     # model rates the sections. The Gemini reviews and the AI-text check then run at the same time too; nothing is
     # saved until all of them have finished (Step 6).
@@ -965,7 +970,7 @@ async def _execute_scan_pipeline(
     pairing.annotate_flow(manuscript_flow, sections, section_roles, main_far_pairs(manuscript_flow, sections, section_roles),
                           RECOMMENDATION_THRESHOLD)
     dimensions, dimension_weights = model_averages(manuscript_flow)
-    overall_score, breakdown = manuscript_score(manuscript_flow, ml_result.get("transition_averages"))
+    overall_score, breakdown = manuscript_score(manuscript_flow)
     pairing_info = pairing.pairing_summary(manuscript_flow, sections, section_roles, excluded_sections, pair_choices)
     pairing_info["general_objective"] = paper_objective and {key: paper_objective[key] for key in ("section", "sentence") if key in paper_objective}
     # Every stated aim and where it was found (Methodology, Results/Discussion, Conclusion): the basis of the objective check.
@@ -1712,30 +1717,32 @@ def _parse_pair_overrides(value: Optional[str]) -> Optional[Dict[str, List[List[
 
 async def _apply_pair_overrides(pairs: List[Dict[str, Any]], sections: List[Dict[str, Any]],
                                 choices: Dict[str, Any], roles: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
-    """Removes the pairs the user took out and rates the pairs the user added (the model only returns the pairs its rules keep).
-    It also rates the far-apart pairs required by the API's own role rules (pairing.API_CROSS_ROLE_PAIRS, such as results and
-    conclusion), which the deployed worker does not pair yet. An added far-apart pair is rated exactly as the rules rate one:
-    the start of the first section against the start of the second."""
-    # older worker answers may leave out the indexes of neighbours: a missing index means "this position and the next"
+    """Keeps only the pairs the rules compare, removes the pairs the user took out and rates the pairs the user added.
+
+    Only cross-section pairs are compared (owner decision 2026-12-09): the pairs of the sections whose roles must agree, wherever they
+    sit in the paper, and the pairs the user added. The deployed worker still returns every pair of neighbouring sections (rated on the
+    end of the first against the start of the next), so those are dropped here; a role pair that sits next to another is rated again by
+    the API on the start of both sections, like every other cross-section pair. The API also rates the pairs of
+    pairing.API_CROSS_ROLE_PAIRS (such as results and conclusion), which the worker does not pair yet. An added pair is rated
+    exactly as the rules rate one: the start of the first section against the start of the second."""
+    # older worker answers may leave out the indexes: a missing index means "this position and the next"
     pairs = [{**pair, "index_a": pair.get("index_a", position), "index_b": pair.get("index_b", pair.get("index_a", position) + 1)}
              for position, pair in enumerate(pairs)]
-    required = [item for item in pairing.rule_pairs_to_rate(sections, roles or {}, {(p["index_a"], p["index_b"]) for p in pairs})
-                if item not in choices["exclude"]]
-    if not choices["include"] and not choices["exclude"] and not required:
-        return pairs   # nothing to add or remove: the worker's pairs exactly as they came
-    kept = [pair for pair in pairs if (pair["index_a"], pair["index_b"]) not in choices["exclude"]]
+    wanted = set(pairing.rule_pairs(sections, roles or {})) | choices["include"]
+    wanted -= choices["exclude"]
+    # the worker rated a neighbouring pair on the end of the first section, so it is rated again below; any pair the rules do not choose is dropped
+    kept = [pair for pair in pairs if (pair["index_a"], pair["index_b"]) in wanted and pair["index_b"] != pair["index_a"] + 1]
     have = {(pair["index_a"], pair["index_b"]) for pair in kept}
-    missing = sorted({item for item in choices["include"] if item not in have} | set(required))
+    missing = sorted(wanted - have)
 
     async def rate(i: int, j: int) -> Optional[Dict[str, Any]]:
         first, second = sections[i], sections[j]
-        text_a = first["text"] if j == i + 1 else pairing.head_window(first["text"])
-        result = await asyncio.to_thread(ml_client.analyze_v7, [{"name": first["name"], "text": text_a, "role": None},
+        result = await asyncio.to_thread(ml_client.analyze_v7, [{"name": first["name"], "text": pairing.head_window(first["text"]), "role": None},
                                                                 {"name": second["name"], "text": second["text"], "role": None}])
         rated = (result.get("pairs") or [None])[0]
         if not rated or not rated.get("scores"):
             return None
-        return {**rated, "index_a": i, "index_b": j, "adjacent": j == i + 1, "section_a": first["name"], "section_b": second["name"]}
+        return {**rated, "index_a": i, "index_b": j, "adjacent": False, "section_a": first["name"], "section_b": second["name"]}
 
     results = await asyncio.gather(*(rate(i, j) for i, j in missing), return_exceptions=True)
     for outcome, (i, j) in zip(results, missing):

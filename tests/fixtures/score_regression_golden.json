@@ -1,0 +1,223 @@
+{
+ "before_neighbour_removal": {
+  "areas": {
+   "context_alignment": 96.15,
+   "evidence_consistency": 100.0,
+   "logical_support": 96.15,
+   "operational_alignment": 88.46
+  },
+  "note": "paper 11 with all 13 pairs (6 neighbour, 7 cross), recorded from the code before 2026-12-09",
+  "pairs": 13,
+  "score": 95.0,
+  "scoring_version": "scoring-2026-12-02.5"
+ },
+ "paper11_cross_pairs": {
+  "areas": {
+   "context_alignment": 100.0,
+   "evidence_consistency": 100.0,
+   "logical_support": 100.0,
+   "operational_alignment": 85.71
+  },
+  "checks": {
+   "P10:context_alignment": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P10:evidence_consistency": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P10:logical_support": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P10:operational_alignment": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P12:context_alignment": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P12:evidence_consistency": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P12:logical_support": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P12:operational_alignment": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P2:context_alignment": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P2:evidence_consistency": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P2:logical_support": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P2:operational_alignment": [
+    "evaluated",
+    "contradiction",
+    0.0,
+    "Critical",
+    true
+   ],
+   "P3:context_alignment": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P3:evidence_consistency": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P3:logical_support": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P3:operational_alignment": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P4:context_alignment": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P4:evidence_consistency": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P4:logical_support": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P4:operational_alignment": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P6:context_alignment": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P6:evidence_consistency": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P6:logical_support": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P6:operational_alignment": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P9:context_alignment": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P9:evidence_consistency": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P9:logical_support": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ],
+   "P9:operational_alignment": [
+    "evaluated",
+    "pass_reviewed",
+    1.0,
+    null,
+    true
+   ]
+  },
+  "pairs": 7,
+  "score": 97.0
+ },
+ "scoring_version": "scoring-2026-12-09"
+}

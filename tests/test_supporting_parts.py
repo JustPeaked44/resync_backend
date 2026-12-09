@@ -4,7 +4,7 @@ A card in "To fix" must be about the argument of the paper. Text under a part he
 matrix or screenshot is supporting material: no recommendation is kept for it and no linking sentence is asked for next to it."""
 import pytest
 
-from services.v7_scan import (SCORING_VERSION, assemble_flow, enforce_severity, flatten_explanations, link_expected, manuscript_score,
+from services.v7_scan import (SCORING_VERSION, assemble_flow, enforce_severity, flatten_explanations, manuscript_score,
                               under_supporting_part)
 
 PROSE = ("The researchers surveyed the students about how they write their research papers and what makes revising them difficult. "
@@ -66,15 +66,7 @@ def test_a_description_label_entry_is_never_advised():
     assert recommendations == [] and flow[0]["advice_filtered"] == "Minor"
 
 
-def test_no_linking_sentence_is_asked_for_next_to_a_description_or_table():
-    sections = [{"name": "Related Studies", "text": PROSE * 4}, {"name": "Comparative Matrix", "text": PROSE * 4}]
-    flow = flow_of(sections)
-    flow[0]["scores"] = {key: 0.3 for key in flow[0]["scores"]}
-    assert not link_expected(flow[0])
-    plain = flow_of([{"name": "Related Studies", "text": PROSE * 4}, {"name": "Research Methodology", "text": PROSE * 4}])
-    plain[0]["scores"] = {key: 0.3 for key in plain[0]["scores"]}
-    assert link_expected(plain[0])
 
 
 def test_the_scoring_version_names_the_rule():
-    assert SCORING_VERSION == "scoring-2026-12-02.5"
+    assert SCORING_VERSION == "scoring-2026-12-09"

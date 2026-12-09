@@ -18,6 +18,9 @@ MAX_SELECTED = 60
 MAX_NAME_CHARS = 200
 MIN_SECTIONS = 2   # a score is how well sections agree with each other, so one section has nothing to be compared with
 NO_MATCH_MESSAGE = "None of the selected sections were found in this document. Choose sections from the list shown for it."
+NOT_PAIRABLE_MESSAGE = ("The chosen sections have nothing to be compared with: Resync compares sections whose roles must agree, such as "
+                        "the objectives and the conclusion, or the methodology and the results. Add a section that one of them can be "
+                        "compared with, for example the Conclusion or the Results.")
 TOO_FEW_MESSAGE = ("Choose at least two sections to scan: Resync scores how well sections agree with each other, "
                    "so one section on its own has nothing to be compared with.")
 
