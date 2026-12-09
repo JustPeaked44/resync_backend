@@ -1,6 +1,6 @@
 # How Resync pairs sections
 
-Rules version: `pairing-2026-11-28.2` (stored in every report as `pairing.rules_version`).
+Rules version: `pairing-2026-12-09.2` (stored in every report as `pairing.rules_version`).
 The code is in `services/pairing.py`, `services/v7_scan.py` (`comparable_sections_report`, `select_pairs_to_explain`) and `services/v7_logic.py` (the model worker).
 
 ## Who does what
@@ -25,7 +25,9 @@ The code is in `services/pairing.py`, `services/v7_scan.py` (`comparable_section
 
 ## Step 2: which pairs are compared
 
-**Only cross-section pairs are compared** (owner decision 2026-12-09, `pairing-2026-12-09`, `scoring-2026-12-09`). Two sections that merely follow each other are not rated, kept, reviewed by the AI, scored, recommended on, stored or shown; the neighbour pairs (`pair_type: "neighbour"`) of earlier versions are gone, and an old saved report is shown without them. The model worker on Modal was not redeployed and still returns neighbour pairs, so the API drops them after the worker call (`main._apply_pair_overrides`).
+**Every section is paired with every other section, as cross-section pairs** (owner decisions 2026-12-09, `pairing-2026-12-09.2`, `scoring-2026-12-09`). When the person chooses sections before scanning, every chosen section is paired with every other chosen section and only those appear in the results. When no choice is made, every comparable section is paired with every other one. There are no neighbour pairs: two sections that sit next to each other are an ordinary cross-section pair, never typed, listed, scored or shown as a neighbour pair, and the neighbour pairs (`pair_type: "neighbour"`) of earlier versions are gone (an old saved report is shown without them). The model worker on Modal was not redeployed and still returns neighbour pairs and only the role pairs, so the API drops the neighbour pairs after the worker call and rates every other pair itself, a few at a time (`main._apply_pair_overrides`).
+
+**Order of importance.** The pairs are looked at, reviewed by the AI and listed in this order: first the pairs with the objective (with Methodology, Results, Discussion, Conclusion, in that order), then the 14 fixed role pairs below, then every other pair (`pairing.importance_rank`, `v7_scan.pair_importance`). The 14 role pairs keep their "What is checked" text and their literature basis; any other pair is labelled a design decision.
 
 **Cross-section pairs (`pair_type: "cross_section"`).** Two sections are compared when their roles must agree, wherever they sit in the paper. A role pair that happens to sit next to each other (for example results then conclusion) is still a cross-section pair, because the roles chose it, not their position; the API rates those itself, on the start of both sections. When no section role is recognised, every pair of sections that do not follow each other is compared (two sections that follow each other are still left out). Each role pair in the table below comes with the relationship that is checked: Each role pair in the table below comes with the relationship that is checked:
 
@@ -57,11 +59,11 @@ A paper whose objective is stated only in a sentence still gets it by its wordin
 
 The last two rows were added on 2026-11-28. The model worker on Modal does not know them yet, so the API asks the worker to rate those pairs itself (`main._apply_pair_overrides`, `pairing.API_CROSS_ROLE_PAIRS`). No Modal redeploy is needed. When results and conclusion (or discussion and conclusion) sit next to each other, they are already a neighbouring pair.
 
-3. **When no role is recognised** (for example a paper split into equal parts), every pair is compared.
+3. **When no role is recognised** (for example a paper split into equal parts), every pair is compared, as with any other paper.
 4. **User pairs (`pair_type: "user"`).** These are pairs the user added before scanning (see below).
 5. **Whole-paper pairs (`pair_type: "whole_paper"`).** These are added after the check that reads the whole paper confirms two sections disagree, even though the rules did not pair them.
 
-Every other possible pair is listed in `pairing.pairs_not_compared`, with the reason it was not compared.
+A pair appears in `pairing.pairs_not_compared` only when the user removed it before scanning.
 
 ### Grouping far-apart pairs by role
 
@@ -102,7 +104,7 @@ A scan request can carry pair choices as `pair_overrides`. Upload endpoints take
 - **Adding pairs.** Up to 10 pairs can be added. An added pair is rated exactly as the rules rate a far-apart pair (the start of each section), it is always reviewed by the AI, and it is marked `user_modified: "included"`.
 - **Adding a pair the rules already compare.** Nothing changes, and the pair is not marked.
 - **Removing pairs.** A removed pair is neither compared nor scored. It appears in `pairs_not_compared` as "You removed this pair."
-- **Choosing two sections the rules do not compare** (for example two that follow each other with no roles that must agree) is an added pair, marked as yours. With a section selection, a pair is compared only when both its sections are chosen, and fewer than two sections that belong to a pair give a clear message instead of a scan.
+- **Adding a pair** is no longer needed, because every pair is compared; removing a pair still works. With a section selection, a pair is compared only when both its sections are chosen, and fewer than two chosen sections give a clear message instead of a scan.
 - **A pair both added and removed.** It is removed.
 
 ## Reproducibility

@@ -41,7 +41,7 @@ def test_every_pair_says_why_it_exists_and_what_it_checks():
     whole = pairing.describe_pair(SECTIONS, ROLES, 1, 3, any_roles=True, whole_paper=True)
     assert whole["pair_type"] == "whole_paper" and "whole paper" in whole["pair_reason"]
     no_roles = pairing.describe_pair([section("part 1"), section("part 2"), section("part 3")], {}, 0, 2, any_roles=False)
-    assert "No section role was recognised" in no_roles["pair_reason"]
+    assert "no section role was recognised" in no_roles["pair_reason"]
     assert "neighbour" not in {pairing.describe_pair(SECTIONS, ROLES, i, j, any_roles=True)["pair_type"]
                                for i in range(5) for j in range(i + 1, 5)}
 
@@ -73,11 +73,10 @@ def test_user_choices_are_matched_by_name_and_invalid_ones_are_explained():
 
 def test_only_pairs_the_rules_would_not_compare_count_as_added():
     choices = pairing.resolve_overrides({"include": [["abstract", "methodology"], ["methodology", "results"], ["abstract", "introduction"]]}, SECTIONS)
-    # abstract and methodology must agree and so must methodology and results: neither is "added"; two sections that merely follow
-    # each other (abstract, introduction) are not compared by the rules any more, so choosing them is an added pair
-    assert pairing.user_added_pairs(choices, SECTIONS, ROLES) == {(0, 1)}
+    # every section is paired with every other section, so no pair is "added": the rules compare them all anyway
+    assert pairing.user_added_pairs(choices, SECTIONS, ROLES) == set()
     odd = pairing.resolve_overrides({"include": [["introduction", "results"]]}, SECTIONS)
-    assert pairing.user_added_pairs(odd, SECTIONS, ROLES) == {(1, 3)}
+    assert pairing.user_added_pairs(odd, SECTIONS, ROLES) == set()
 
 
 def test_every_pair_not_compared_and_every_section_left_out_has_a_reason():
@@ -88,8 +87,7 @@ def test_every_pair_not_compared_and_every_section_left_out_has_a_reason():
     summary = pairing.pairing_summary(flow, SECTIONS, ROLES, [{"name": "references", "reason": "Reference list"}], choices)
     reasons = {(item["section_a"], item["section_b"]): item["reason"] for item in summary["pairs_not_compared"]}
     assert reasons[("abstract", "methodology")] == "You removed this pair."
-    assert "not roles that must agree" in reasons[("introduction", "results")]
-    assert "not roles that must agree" in reasons[("abstract", "introduction")]    # next to each other, but not roles that must agree
+    assert ("introduction", "results") not in reasons and ("abstract", "introduction") not in reasons   # every other pair is compared
     assert "neighbour_pairs" not in summary and "neighbour" not in summary["pairs_by_type"]
     assert summary["excluded_sections"][0]["name"] == "references"
     assert summary["rules_version"] == pairing.RULES_VERSION and summary["chosen_by"].startswith("fixed rules")
@@ -139,16 +137,15 @@ def test_added_pairs_are_rated_and_removed_pairs_dropped(monkeypatch):
                            "culprits_a": [], "culprits_b": []}]}
 
     monkeypatch.setattr(main.ml_client, "analyze_v7", fake_analyze)
-    # the deployed worker still returns every pair of neighbouring sections: they are dropped, and the two that are role pairs
-    # (methodology and results, results and conclusion) are rated again by the API on the start of both sections
+    # the deployed worker still returns every pair of neighbouring sections: they are dropped and rated again by the API on the start of
+    # both sections, like every other pair it did not return
     worker_pairs = [{"index_a": i, "index_b": i + 1, "adjacent": True, "scores": dict(SCORES)} for i in range(4)]
     worker_pairs.append({"index_a": 0, "index_b": 2, "adjacent": False, "scores": dict(SCORES)})
     choices = pairing.resolve_overrides({"include": [["introduction", "results"]], "exclude": [["abstract", "introduction"]]}, SECTIONS)
     pairs = asyncio.run(main._apply_pair_overrides(worker_pairs, SECTIONS, choices))
-    assert [(p["index_a"], p["index_b"]) for p in pairs] == [(0, 2), (0, 3), (0, 4), (1, 3), (1, 4), (2, 3), (2, 4), (3, 4)]
-    assert not any(p["index_b"] == p["index_a"] + 1 and (p["index_a"], p["index_b"]) not in {(2, 3), (3, 4)} for p in pairs)
+    assert [(p["index_a"], p["index_b"]) for p in pairs] == [(0, 2), (0, 3), (0, 4), (1, 2), (1, 3), (1, 4), (2, 3), (2, 4), (3, 4)]   # all but the one removed
     added = next(p for p in pairs if (p["index_a"], p["index_b"]) == (1, 3))
-    assert added["adjacent"] is False and added["scores"]["overall_coherence"] == 0.4 and len(calls) == 7
+    assert added["adjacent"] is False and added["scores"]["overall_coherence"] == 0.4 and len(calls) == 8
     assert next(p for p in pairs if (p["index_a"], p["index_b"]) == (0, 2))["scores"]["overall_coherence"] == 0.9   # the worker's own far pair stays
     assert all(p["adjacent"] is False for p in pairs)
 

@@ -18,7 +18,7 @@ import re
 from functools import lru_cache
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
-RULES_VERSION = "pairing-2026-12-09"
+RULES_VERSION = "pairing-2026-12-09.2"
 WINDOW_WORDS = 170
 MAX_USER_PAIRS = 10            # added pairs each cost one extra model rating, so a scan accepts at most this many
 
@@ -133,7 +133,7 @@ CROSS_BASIS: Dict[frozenset, Dict[str, Any]] = {
 
 def basis_for(role_a: str, role_b: str) -> Dict[str, Any]:
     """The provenance of the rule behind a pair of roles."""
-    return CROSS_BASIS.get(frozenset((role_a, role_b)), _design("Not a rule pair: compared because the user added it, or no role was recognised."))
+    return CROSS_BASIS.get(frozenset((role_a, role_b)), _design("Not one of the 14 fixed role pairs: compared because every section is paired with every other section. No published study states this pair."))
 
 
 def provenance_report() -> Dict[str, Any]:
@@ -156,7 +156,7 @@ PAIRING_RULES = {
     "cross_section_pairs": [{"roles": sorted(pair), "checks": text, "basis": CROSS_BASIS[pair]["basis"], "sources": CROSS_BASIS[pair]["sources"]}
                             for pair, text in sorted(CROSS_RELATIONSHIPS.items(), key=lambda item: sorted(item[0]))],
     "provenance": provenance_report(),
-    "no_roles_rule": "When no section role is recognised, every pair of sections that do not follow each other is compared.",
+    "no_roles_rule": "Every section is paired with every other section, with or without a recognised role; the fixed role pairs are looked at first.",
     "user_rule": "You can add up to {} pairs of your own and remove any pair before scanning; changed pairs are marked.".format(MAX_USER_PAIRS),
     "compared_text": "The model reads about {} words of each section: the START of both sections.".format(WINDOW_WORDS),
     "roles": "A section's role comes from its heading, matched against the known academic headings (Introduction, Methodology, ...).",
@@ -248,12 +248,15 @@ def describe_pair(sections: List[Dict[str, Any]], roles: Dict[str, str], index_a
         checks = CROSS_RELATIONSHIPS.get(frozenset((role_a, role_b))) or "The two sections must agree on aims, methods, claims and figures."
     elif not any_roles:
         kind = "cross_section"
-        reason = "No section role was recognised in this paper, so every pair of sections that do not follow each other is compared."
+        reason = "Every section is paired with every other section, and no section role was recognised in this paper."
         checks = "The two sections must agree on aims, methods, claims and figures."
     else:
         kind = "cross_section"
-        reason = (f'"{name_a}" is the {ROLE_LABELS.get(role_a, role_a).lower()} and "{name_b}" is the '
-                  f'{ROLE_LABELS.get(role_b, role_b).lower()}. These must agree wherever they sit in the paper.')
+        if frozenset((role_a, role_b)) in CROSS_RELATIONSHIPS:
+            reason = (f'"{name_a}" is the {ROLE_LABELS.get(role_a, role_a).lower()} and "{name_b}" is the '
+                      f'{ROLE_LABELS.get(role_b, role_b).lower()}. These must agree wherever they sit in the paper.')
+        else:
+            reason = f'Every section is paired with every other section, so "{name_a}" and "{name_b}" are compared.'
         checks = CROSS_RELATIONSHIPS.get(frozenset((role_a, role_b))) or "The two sections must agree on aims, methods, claims and figures."
     out = {"pair_type": kind, "pair_reason": reason, "relationship_checked": checks,
            "roles": {"section_a": role_a, "section_b": role_b}}
@@ -334,15 +337,15 @@ def resolve_overrides(overrides: Optional[Dict[str, Any]], sections: List[Dict[s
 
 
 def default_pair(index_a: int, index_b: int, sections: List[Dict[str, Any]], roles: Dict[str, str], any_roles: bool) -> bool:
-    """Would the pairing rules compare these two sections without any user choice?"""
-    if not any_roles:
-        return index_b != index_a + 1   # no roles: every pair except two sections that merely follow each other
-    return frozenset((_role(sections, roles, index_a), _role(sections, roles, index_b))) in CROSS_ROLE_PAIRS
+    """Would the pairing rules compare these two sections without any user choice? Yes, every two sections are paired with each other
+    (owner decision 2026-12-09, second part): no pair is skipped because of its roles or because the sections sit next to each other.
+    Only the sections left out before pairing (comparable_sections_report) never form a pair."""
+    return index_a != index_b
 
 
 def rule_pairs(sections: List[Dict[str, Any]], roles: Dict[str, str]) -> List[Tuple[int, int]]:
-    """Every pair the rules compare: the cross-section role pairs wherever they sit (also two sections that follow each other), or,
-    when no role is recognised, every pair that does not follow each other."""
+    """Every pair the rules compare: every section with every other section, as cross-section pairs. This is the set of sections the
+    person chose (or, with no choice, every comparable section)."""
     any_roles = has_roles(sections, roles)
     return [(i, j) for i in range(len(sections)) for j in range(i + 1, len(sections)) if default_pair(i, j, sections, roles, any_roles)]
 
@@ -355,6 +358,21 @@ def rule_pairs_to_rate(sections: List[Dict[str, Any]], roles: Dict[str, str], ha
 def pairable_sections(sections: List[Dict[str, Any]], roles: Dict[str, str]) -> int:
     """How many sections belong to at least one pair the rules compare."""
     return len({index for pair in rule_pairs(sections, roles) for index in pair})
+
+
+# How much a pair matters, for the order it is looked at and shown: 0 = it involves the objective (the pair that matters most),
+# 1 = two sections whose roles must agree (the fixed role pairs), 2 = every other pair.
+IMPORTANCE_AFTER_OBJECTIVES = ("methodology", "results", "discussion", "conclusion", "introduction", "abstract", "literature")
+
+
+def importance_rank(role_a: Optional[str], role_b: Optional[str]) -> Tuple[int, int]:
+    roles = {role_a, role_b}
+    if "objectives" in roles:
+        other = (roles - {"objectives"} or {"objectives"}).pop()
+        return (0, IMPORTANCE_AFTER_OBJECTIVES.index(other) if other in IMPORTANCE_AFTER_OBJECTIVES else len(IMPORTANCE_AFTER_OBJECTIVES))
+    if frozenset((role_a, role_b)) in CROSS_ROLE_PAIRS:
+        return (1, 0)
+    return (2, 0)
 
 
 def group_key(pair: Dict[str, Any]) -> Tuple:

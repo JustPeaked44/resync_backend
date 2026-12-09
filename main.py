@@ -1735,10 +1735,13 @@ async def _apply_pair_overrides(pairs: List[Dict[str, Any]], sections: List[Dict
     have = {(pair["index_a"], pair["index_b"]) for pair in kept}
     missing = sorted(wanted - have)
 
+    limit = asyncio.Semaphore(8)   # every section is paired with every other, so many pairs may be missing: rate a few at a time
+
     async def rate(i: int, j: int) -> Optional[Dict[str, Any]]:
         first, second = sections[i], sections[j]
-        result = await asyncio.to_thread(ml_client.analyze_v7, [{"name": first["name"], "text": pairing.head_window(first["text"]), "role": None},
-                                                                {"name": second["name"], "text": second["text"], "role": None}])
+        async with limit:
+            result = await asyncio.to_thread(ml_client.analyze_v7, [{"name": first["name"], "text": pairing.head_window(first["text"]), "role": None},
+                                                                    {"name": second["name"], "text": second["text"], "role": None}])
         rated = (result.get("pairs") or [None])[0]
         if not rated or not rated.get("scores"):
             return None

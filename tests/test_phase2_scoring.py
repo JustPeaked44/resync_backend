@@ -154,10 +154,11 @@ def test_the_api_rates_the_new_role_pairs_the_worker_does_not_know(monkeypatch):
     worker = [{"index_a": i, "index_b": i + 1, "adjacent": True, "scores": {"pair_weight": 1, **{key: 0.9 for key in KEYS}}} for i in range(4)]
     choices = pairing.resolve_overrides(None, sections)
     pairs = asyncio.run(main._apply_pair_overrides(worker, sections, choices, roles))
-    # the worker's neighbour pairs are all dropped; every role pair is kept, those it did not return (also the ones that sit next to
-    # each other here) rated by the API on the start of both sections
-    assert [(p["index_a"], p["index_b"]) for p in pairs] == [(0, 4), (1, 2), (1, 3), (1, 4), (2, 4), (3, 4)]
-    assert sorted(calls) == sorted([[sections[i]["name"], sections[j]["name"]] for i, j in [(0, 4), (1, 2), (1, 3), (1, 4), (2, 4), (3, 4)]])
+    # the worker's neighbour pairs are all dropped; every pair of sections is kept, all of them rated by the API on the start of both
+    # sections because this worker returned none that was not a neighbour
+    everything = [(i, j) for i in range(5) for j in range(i + 1, 5)]
+    assert [(p["index_a"], p["index_b"]) for p in pairs] == everything
+    assert sorted(calls) == sorted([[sections[i]["name"], sections[j]["name"]] for i, j in everything])
     assert pairing.describe_pair(sections, roles, 2, 4, any_roles=True)["relationship_checked"] == "The conclusion only claims what the results show."
 
 

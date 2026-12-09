@@ -162,7 +162,7 @@ def test_analyze_v7_uses_the_saved_sections_instead_of_parsing(monkeypatch, data
         return [], [], {"summary": None, "strongest_pair": None, "weakest_pair": None}
 
     def ml(items):
-        seen["sections"] = items
+        seen.setdefault("sections", items)   # the first call carries the roles; the API may rate more pairs afterwards
         return {"pairs": [{"scores": {"objectives_alignment": 1, "methodology_fit": 1, "claim_support": 1, "numeric_consistency": 1,
                                       "overall_coherence": 0.9, "pair_weight": 1}}]}
 

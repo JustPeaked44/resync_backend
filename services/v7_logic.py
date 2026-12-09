@@ -175,19 +175,9 @@ def _score_embeddings(model: MultiHeadMiniLM_v7, embed_a: "torch.Tensor", embed_
 
 
 def _select_pairs(items: List[tuple], sections: List[dict]) -> List[tuple]:
-    """The (pair, scores) items to review: the cross-section pairs only, lowest-rated first; cut to HOLISTIC_PAIR_LIMIT only when
-    that limit is set. A pair is a cross-section pair by its roles, so two role-matched sections that follow each other are kept; when
-    no section has a role, every pair of sections that do not follow each other is kept; two sections that merely follow each other are
-    dropped. A request for ONE pair (two sections) is always answered: the API uses it to rate a pair it chose itself."""
-    lowest_first = lambda item: (item[1]["overall_coherence"], item[0])
-    if len(sections) == 2:
-        return sorted(items, key=lowest_first)
-    role = lambda index: sections[index].get("role")
-    if any(role(index) for index in range(len(sections))):
-        keep = [item for item in items if frozenset((role(item[0][0]), role(item[0][1]))) in CROSS_ROLE_PAIRS]
-    else:
-        keep = [item for item in items if item[0][1] != item[0][0] + 1]
-    keep.sort(key=lowest_first)
+    """The (pair, scores) items to review: every pair of sections, lowest-rated first (owner decision 2026-12-09: every section is paired
+    with every other section as a cross-section pair; there are no neighbour pairs). Cut to HOLISTIC_PAIR_LIMIT only when that limit is set."""
+    keep = sorted(items, key=lambda item: (item[1]["overall_coherence"], item[0]))
     return keep[:HOLISTIC_PAIR_LIMIT] if HOLISTIC_PAIR_LIMIT is not None else keep
 
 

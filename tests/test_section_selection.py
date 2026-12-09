@@ -193,13 +193,10 @@ def test_a_pair_is_only_compared_when_both_of_its_sections_are_chosen(monkeypatc
         assert {a, b} <= {"Objectives of the Study", "Methodology"}
 
 
-def test_two_chosen_sections_whose_roles_need_not_agree_have_nothing_to_compare(monkeypatch):
-    import pytest
-    from fastapi import HTTPException
-    with pytest.raises(HTTPException) as caught:
-        run_scan(monkeypatch, selected=["Introduction", "Methodology"])
-    assert caught.value.status_code == 422 and "nothing to be compared with" in caught.value.detail
-
+def test_two_chosen_sections_whose_roles_need_not_agree_are_still_paired(monkeypatch):
+    # every chosen section is paired with every other chosen section, whatever their roles
+    result, seen = run_scan(monkeypatch, selected=["Introduction", "Methodology"])
+    assert [(p["section_a"], p["section_b"]) for p in result["manuscript_flow"]] == [("Introduction", "Methodology")]
 
 def test_the_reference_list_is_audited_only_when_it_is_chosen(monkeypatch):
     _, seen = run_scan(monkeypatch, selected=["Abstract", "Methodology"])

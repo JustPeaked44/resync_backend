@@ -769,6 +769,13 @@ def main_far_pairs(pairs, sections, roles=None):
     return chosen[:FAR_REVIEW_LIMIT]
 
 
+def pair_importance(pair):
+    """How early a pair is looked at: pairs with the objective first, then the fixed role pairs, then every other pair."""
+    roles = pair.get("roles") or {}
+    from services.pairing import importance_rank
+    return importance_rank(roles.get("section_a"), roles.get("section_b"))
+
+
 def select_pairs_to_explain(pairs, sections=None, roles=None):
     """Every pair that is below the recommendation threshold gets a real explanation, weakest first, so
     advice is equally specific across the whole manuscript. A cap applies only if EXPLAIN_LIMIT is set.
@@ -779,7 +786,8 @@ def select_pairs_to_explain(pairs, sections=None, roles=None):
     always = {id(p) for p in main_far_pairs(pairs, sections, roles)} | {id(p) for p in pairs if p.get("user_included")}   # a pair the user added is always reviewed
     weak = [p for p in pairs if p["scores"]["overall_coherence"] is not None
             and (p["scores"]["overall_coherence"] < RECOMMENDATION_THRESHOLD or id(p) in always)]
-    return select_worst_pairs(weak, EXPLAIN_LIMIT)
+    ranked = sorted(weak, key=lambda p: (pair_importance(p), p["pair_score"] if p.get("pair_score") is not None else 1, p["order"]))
+    return ranked if EXPLAIN_LIMIT is None else ranked[:EXPLAIN_LIMIT]
 
 
 # The model's rating of a weak pair sets its group: Gemini is asked about every pair of a group in ONE call.
@@ -796,7 +804,8 @@ def severity_batches(pairs):
              ("Minor", lambda o: o >= MODERATE_BELOW))
     batches = []
     for name, belongs in tiers:
-        group = sorted((p for p in pairs if belongs(p["scores"]["overall_coherence"])), key=lambda p: p["scores"]["overall_coherence"])
+        group = sorted((p for p in pairs if belongs(p["scores"]["overall_coherence"])),
+                       key=lambda p: (pair_importance(p), p["scores"]["overall_coherence"]))
         batches.extend((name, group[start:start + BATCH_MAX]) for start in range(0, len(group), BATCH_MAX))
     return batches
 
