@@ -7,6 +7,7 @@ from fastapi import HTTPException
 
 import main
 from services import credits
+from services import payments
 
 
 def test_two_concurrent_unlocks_charge_once(monkeypatch):
@@ -175,93 +176,35 @@ def wallet(monkeypatch):
     db = _Wallet()
     monkeypatch.setattr(credits.DatabasePersistenceService, "get_client", lambda: db)
     monkeypatch.setattr(credits, "CREDITS_ENABLED", True)
+    monkeypatch.setattr(payments, "CREDITS_ENABLED", True)
     return db
 
 
-def test_a_checkout_that_is_never_confirmed_adds_no_credits(wallet):
-    checkout = asyncio.run(credits.credits_service.create_checkout("user", 5, unit_price=20.0))
-    assert checkout["amount"] == 100.0 and wallet.balance == 0
-    assert wallet.tables["pymt_txn"][0]["pymt_txn_status"] == "pending"
-
-
-def test_confirming_credits_the_wallet_once_even_if_asked_twice(wallet):
-    checkout = asyncio.run(credits.credits_service.create_checkout("user", 5))
-    asyncio.run(credits.credits_service.confirm_checkout("user", checkout["pymt_txn_id"]))
-    asyncio.run(credits.credits_service.confirm_checkout("user", checkout["pymt_txn_id"]))
-    assert wallet.balance == 5 and len(wallet.purchases) == 1
-    assert wallet.tables["pymt_txn"][0]["pymt_txn_status"] == "paid"
-
-
-def test_someone_else_cannot_confirm_my_checkout(wallet):
-    checkout = asyncio.run(credits.credits_service.create_checkout("user", 5))
-    with pytest.raises(ValueError):
-        asyncio.run(credits.credits_service.confirm_checkout("intruder", checkout["pymt_txn_id"]))
-    assert wallet.balance == 0
-
-
-# ---- the one-step purchase: the server sets the price and the wallet really grows ------------------------------
-
-def test_a_purchase_records_the_transaction_and_credits_the_wallet(wallet):
-    result = asyncio.run(credits.credits_service.purchase("user", 20, "card"))
-    assert result["amount"] == 450.0 and result["balance"] == 20 and result["checkout_reference"].startswith("RS-")
-    assert wallet.tables["pymt_txn"][0]["pymt_txn_status"] == "paid" and wallet.tables["pymt_txn"][0]["pymt_txn_credits"] == 20
+def test_a_purchase_records_a_pending_request_and_adds_no_credits(wallet):
+    result = asyncio.run(payments.payment_service.submit("user", 20, "card"))
+    assert result["amount"] == 450.0 and result["status"] == "pending" and result["checkout_reference"].startswith("RS-")
+    row = wallet.tables["pymt_txn"][0]
+    assert row["pymt_txn_status"] == "pending" and row["pymt_txn_needs_review"] and row["user_id"] == "user"
+    assert wallet.balance == 0 and wallet.purchases == []
 
 
 def test_the_price_cannot_be_chosen_by_the_buyer(wallet):
-    with pytest.raises(ValueError):
-        asyncio.run(credits.credits_service.purchase("user", 7, "card"))   # not a package
-    assert wallet.balance == 0
+    with pytest.raises(payments.PaymentError):
+        asyncio.run(payments.payment_service.submit("user", 7, "card"))   # not a package
+    assert wallet.balance == 0 and wallet.tables.get("pymt_txn", []) == []
 
 
-def test_a_purchase_that_fails_midway_adds_nothing_and_is_marked_failed(wallet, monkeypatch):
-    def broken_rpc(name, args):
-        raise RuntimeError("database down")
-    monkeypatch.setattr(wallet, "rpc", broken_rpc)
-    with pytest.raises(RuntimeError):
-        asyncio.run(credits.credits_service.purchase("user", 5, "gcash"))
-    assert wallet.balance == 0 and wallet.tables["pymt_txn"][0]["pymt_txn_status"] == "failed"
-
-
-def test_a_purchase_still_works_when_the_table_has_no_user_column(wallet, monkeypatch):
-    real_table = wallet.table
-
-    def table(name):
-        handle = real_table(name)
-        original = handle.insert
-
-        def insert(row):
-            if name == "pymt_txn" and "user_id" in row:
-                raise RuntimeError("Could not find the 'user_id' column of 'pymt_txn' in the schema cache")
-            return original(row)
-        handle.insert = insert
-        return handle
-    monkeypatch.setattr(wallet, "table", table)
-    with pytest.raises(RuntimeError):
-        asyncio.run(credits.credits_service.purchase("user", 5, "card"))
-    assert wallet.balance == 0
-
-
-def test_a_purchase_with_proof_saves_the_proof_first(wallet, monkeypatch):
-    calls = []
-    async def save(*args):
-        calls.append(args)
-    monkeypatch.setattr(credits.CreditsService, "save_payment_proof", save)
-    proof = {"reference_number": "1234 567", "payer_name": "Tester", "file_name": "r.png", "content_type": "image/png", "proof_data": "data:image/png;base64,aGk="}
-    result = asyncio.run(credits.credits_service.purchase("user", 5, "gcash", proof))
-    assert calls[0][:4] == ("user", result["pymt_txn_id"], "gcash", "1234 567") and wallet.balance == 5
+def test_gcash_and_bank_purchases_need_a_proof(wallet):
+    for method in ("gcash", "bank_transfer"):
+        with pytest.raises(payments.PaymentError):
+            asyncio.run(payments.payment_service.submit("user", 5, method))
+    assert wallet.tables.get("pymt_txn", []) == []
 
 
 def test_the_endpoint_refuses_someone_elses_account(wallet):
     with pytest.raises(HTTPException) as exc:
         asyncio.run(main.purchase_credits(main.PurchaseRequest(credit_amount=5), x_user_id="victim", authenticated_user_id="me"))
     assert exc.value.status_code in (401, 403)
-
-
-def test_a_purchase_is_filed_under_the_buyers_subscription(wallet):
-    wallet.tables["subscription"] = [{"subscription_id": "sub-1", "user_id": "user"}]
-    asyncio.run(credits.credits_service.purchase("user", 5, "card"))
-    row = wallet.tables["pymt_txn"][0]
-    assert row["user_id"] == "user" and "subscription_id" not in row and row["pymt_txn_created_at"]
 
 
 def test_the_old_credits_enabled_setting_no_longer_turns_credits_off(monkeypatch):
@@ -273,22 +216,6 @@ def test_the_old_credits_enabled_setting_no_longer_turns_credits_off(monkeypatch
     assert importlib.reload(credits).CREDITS_ENABLED is False
     monkeypatch.delenv("CREDITS_UNLIMITED_FOR_TESTING")
     importlib.reload(credits)
-
-
-def test_a_purchase_goes_through_even_if_the_proof_cannot_be_stored(wallet, monkeypatch):
-    real_table = wallet.table
-
-    def table(name):
-        handle = real_table(name)
-        if name == "payment_proof":
-            def broken(row):
-                raise RuntimeError("Could not find the table 'public.payment_proof' in the schema cache")
-            handle.insert = broken
-        return handle
-    monkeypatch.setattr(wallet, "table", table)
-    proof = {"reference_number": "TEST", "payer_name": None, "file_name": "r.png", "content_type": "image/png",
-             "proof_data": "data:image/png;base64,aGk="}
-    assert asyncio.run(credits.credits_service.purchase("user", 5, "gcash", proof))["balance"] == 5
 
 
 def _report_db(monkeypatch, row, calls):

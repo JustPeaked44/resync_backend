@@ -33,6 +33,7 @@ from services.citation import CitationAuditService
 from services.db_service import DatabasePersistenceService, RUN_TABLE, RUN_ID, RUN_STATUS, RUN_ERROR, RUN_CREATED, RUN_RESULT, DISCARDED_MESSAGE
 from services.notification import NotificationDeliveryService
 from services.credits import credits_service
+from services.payments import payment_service, PaymentError
 from services.scoring import compute_citation_integrity
 from services.section_cache import SectionCache
 from services import template_check
@@ -1973,11 +1974,8 @@ async def submit_issue_feedback(
 # ---------------------------------------------------------------------------
 # Credits Endpoints — pay-per-scan ledger
 #
-# purchase_checkout / purchase_confirm are the seam a real payment
-# provider (PayMongo, Stripe) would occupy: a webhook would call exactly
-# what confirm_checkout calls today (services.credits.CreditsService.
-# confirm_checkout -> the purchase_credits RPC) instead of being invoked
-# directly by the client. Nothing else in the credits flow changes.
+# A purchase records a request and its proof; credits are added only by an administrator's approval
+# (services/payments.py, migrations/019_payment_verification.sql).
 # ---------------------------------------------------------------------------
 
 class DeviceRegistration(BaseModel):
@@ -2012,28 +2010,6 @@ class CreditBalanceResponse(BaseModel):
     balance: int
 
 
-class CheckoutRequest(BaseModel):
-    credit_amount: int = Field(..., gt=0, le=100, description="Number of credits to purchase")
-    # Frontend may pass a discounted per-credit rate (e.g. bulk packages). Default 25.0 PHP.
-    unit_price: float = Field(default=25.0, gt=0, le=500.0)
-
-
-class CheckoutResponse(BaseModel):
-    pymt_txn_id: str
-    checkout_reference: str
-    amount: float
-    credit_amount: int
-
-
-class ConfirmCheckoutRequest(BaseModel):
-    pymt_txn_id: str
-
-
-class ConfirmCheckoutResponse(BaseModel):
-    status: str
-    balance: int
-
-
 class CreditLedgerEntry(BaseModel):
     ledger_id: str
     kind: str
@@ -2064,66 +2040,14 @@ async def get_credit_balance(
     return CreditBalanceResponse(user_id=x_user_id, balance=balance)
 
 
-@app.post(
-    "/api/credits/checkout",
-    response_model=CheckoutResponse,
-    summary="Start a (simulated) credit purchase",
-    description=(
-        "Creates a pending payment transaction and returns a mock checkout "
-        "reference. No real payment provider is wired up â€” this is a "
-        "capstone-safe simulated ledger, not a live charge. Call "
-        "POST /api/credits/confirm with the returned pymt_txn_id to complete it."
-    ),
-    tags=["Credits"]
-)
-async def create_credit_checkout(
-    body: CheckoutRequest,
-    x_user_id: str = Header(..., alias="X-User-Id", description="Supabase auth user UUID"),
-    authenticated_user_id: str = Depends(get_authenticated_user_id),
-) -> CheckoutResponse:
-    _assert_owner(authenticated_user_id, x_user_id)
-    try:
-        result = await credits_service.create_checkout(
-            x_user_id, body.credit_amount, unit_price=body.unit_price
-        )
-        return CheckoutResponse(**result)
-    except Exception as exc:
-        logger.error("Failed to create checkout for user %s: %s", x_user_id, exc)
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Failed to start checkout."
-        )
-
-
-@app.post(
-    "/api/credits/confirm",
-    response_model=ConfirmCheckoutResponse,
-    summary="Confirm a (simulated) credit purchase",
-    description=(
-        "Marks the transaction paid and credits the wallet. Idempotent â€” "
-        "confirming an already-paid transaction just returns the current "
-        "balance rather than double-crediting it."
-    ),
-    tags=["Credits"]
-)
-async def confirm_credit_checkout(
-    body: ConfirmCheckoutRequest,
-    x_user_id: str = Header(..., alias="X-User-Id", description="Supabase auth user UUID"),
-    authenticated_user_id: str = Depends(get_authenticated_user_id),
-) -> ConfirmCheckoutResponse:
-    _assert_owner(authenticated_user_id, x_user_id)
-    _require_simulated_payments()
-    try:
-        balance = await credits_service.confirm_checkout(x_user_id, body.pymt_txn_id)
-        return ConfirmCheckoutResponse(status="paid", balance=balance)
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
-    except Exception as exc:
-        logger.error("Failed to confirm checkout %s for user %s: %s", body.pymt_txn_id, x_user_id, exc)
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Failed to confirm checkout."
-        )
+@app.post("/api/credits/checkout", tags=["Credits"], include_in_schema=False)
+@app.post("/api/credits/confirm", tags=["Credits"], include_in_schema=False)
+@app.post("/api/credits/proof", tags=["Credits"], include_in_schema=False)
+async def retired_instant_credit_routes():
+    """These credited a wallet without anyone checking a payment. Purchases now go through /api/credits/purchase and wait
+    for an administrator (migrations/019_payment_verification.sql)."""
+    raise HTTPException(status_code=status.HTTP_410_GONE,
+                        detail="This way of buying credits was removed. Update the app and buy credits again.")
 
 
 class EmailCheckRequest(BaseModel):
@@ -2554,18 +2478,47 @@ class PurchaseResponse(BaseModel):
     checkout_reference: str
     amount: float
     credit_amount: int
-    balance: int
+    balance: int          # unchanged: credits are added only when an administrator approves the payment
     method: str
+    status: str
+
+
+class RejectRequest(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=300)
+
+
+@app.exception_handler(PaymentError)
+async def _payment_refused(request, exc):
+    return JSONResponse(status_code=exc.status, content={"detail": str(exc)})
+
+
+async def get_admin_user_id(authenticated_user_id: str = Depends(get_authenticated_user_id)) -> str:
+    """The signed-in person, only if public.admin_user lists them. Checked on every admin request."""
+    if not await payment_service.is_admin(authenticated_user_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only an administrator can do this.")
+    return authenticated_user_id
+
+
+def _payment_id(value: str) -> str:
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="This payment request was not found.")
+
+
+def _proof_response(data: bytes, content_type: str):
+    from fastapi.responses import Response
+    return Response(content=data, media_type=content_type, headers={
+        "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": "inline",
+        "Content-Security-Policy": "default-src 'none'; img-src 'self'; sandbox"})
 
 
 @app.post(
     "/api/credits/purchase",
     response_model=PurchaseResponse,
-    summary="Buy credits",
-    description=(
-        "Records the purchase and adds the credits to the caller's wallet. The price is set by the server. "
-        "No money is taken yet; a payment provider's confirmation would slot in here."
-    ),
+    summary="Buy credits (waits for verification)",
+    description=("Records a payment request with its proof. The price is set by the server. No credit is added until an "
+                 "administrator approves the request."),
     tags=["Credits"],
 )
 async def purchase_credits(
@@ -2575,76 +2528,44 @@ async def purchase_credits(
 ) -> PurchaseResponse:
     _assert_owner(authenticated_user_id, x_user_id)
     _require_simulated_payments()
-    proof = None
-    if body.proof:
-        if body.proof.content_type not in PROOF_TYPES:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Upload a PNG, JPEG, WebP or PDF file.")
-        if len(body.proof.proof_data) * 3 // 4 > PROOF_MAX_BYTES:
-            raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="The proof of payment is larger than 2 MB.")
-        proof = {"reference_number": body.proof.reference_number.strip(), "payer_name": body.proof.payer_name,
-                 "file_name": body.proof.file_name, "content_type": body.proof.content_type,
-                 "proof_data": f"data:{body.proof.content_type};base64,{body.proof.proof_data}"}
-    try:
-        return PurchaseResponse(**await credits_service.purchase(x_user_id, body.credit_amount, body.method, proof))
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
-    except Exception as exc:
-        logger.error("Credit purchase failed for user %s: %s", x_user_id, exc)
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                            detail="The purchase could not be completed. No credits were added. Please try again.")
+    proof = body.proof.model_dump() if body.proof else None
+    return PurchaseResponse(**await payment_service.submit(x_user_id, body.credit_amount, body.method, proof))
 
 
-PROOF_MAX_BYTES = 2 * 1024 * 1024
-PROOF_TYPES = ("image/png", "image/jpeg", "image/webp", "application/pdf")
+@app.get("/api/credits/payments", summary="My payment requests and their status", tags=["Credits"])
+async def my_payments(authenticated_user_id: str = Depends(get_authenticated_user_id)):
+    return {"items": await payment_service.list_for_user(authenticated_user_id)}
 
 
-class PaymentProofRequest(BaseModel):
-    pymt_txn_id: str
-    method: str = Field(..., pattern="^(gcash|bank_transfer)$")
-    reference_number: str = Field(..., min_length=4, max_length=40, pattern=r"^[A-Za-z0-9 \-]+$")
-    payer_name: Optional[str] = Field(default=None, max_length=120)
-    file_name: Optional[str] = Field(default=None, max_length=200)
-    content_type: str
-    proof_data: str = Field(..., description="The receipt picture or PDF, base64 encoded")
+@app.get("/api/credits/payments/{pymt_txn_id}/proof", summary="The proof I uploaded", tags=["Credits"])
+async def my_payment_proof(pymt_txn_id: str, authenticated_user_id: str = Depends(get_authenticated_user_id)):
+    return _proof_response(*await payment_service.proof_file(authenticated_user_id, _payment_id(pymt_txn_id), admin=False))
 
 
-class PaymentProofResponse(BaseModel):
-    status: str
-    proof_id: str
+@app.get("/api/admin/me", summary="Am I an administrator?", tags=["Admin"])
+async def admin_me(authenticated_user_id: str = Depends(get_authenticated_user_id)):
+    return {"is_admin": await payment_service.is_admin(authenticated_user_id)}
 
 
-@app.post(
-    "/api/credits/proof",
-    response_model=PaymentProofResponse,
-    summary="Upload proof of payment for a pending credit purchase",
-    description=(
-        "Keeps the receipt picture and reference number for a pending transaction. In this simulated sandbox the "
-        "purchase is then confirmed with POST /api/credits/confirm."
-    ),
-    tags=["Credits"]
-)
-async def upload_payment_proof(
-    body: PaymentProofRequest,
-    x_user_id: str = Header(..., alias="X-User-Id", description="Supabase auth user UUID"),
-    authenticated_user_id: str = Depends(get_authenticated_user_id),
-) -> PaymentProofResponse:
-    _assert_owner(authenticated_user_id, x_user_id)
-    if body.content_type not in PROOF_TYPES:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Upload a PNG, JPEG, WebP or PDF file.")
-    if len(body.proof_data.rstrip("=")) * 3 // 4 > PROOF_MAX_BYTES:
-        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="The proof of payment is larger than 2 MB.")
-    try:
-        proof_id = await credits_service.save_payment_proof(
-            x_user_id, body.pymt_txn_id, body.method, body.reference_number.strip(), body.payer_name,
-            body.file_name, body.content_type, f"data:{body.content_type};base64,{body.proof_data}")
-        return PaymentProofResponse(status="received", proof_id=proof_id)
-    except binascii.Error:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="The proof of payment is not valid base64.")
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
-    except Exception as exc:
-        logger.error("Failed to save payment proof for %s, user %s: %s", body.pymt_txn_id, x_user_id, exc)
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Failed to save the proof of payment.")
+@app.get("/api/admin/payments", summary="Payment requests to verify", tags=["Admin"])
+async def admin_payments(status_filter: str = Query("pending", alias="status", pattern="^(pending|approved|rejected|all)$"),
+                         admin_id: str = Depends(get_admin_user_id)):
+    return await payment_service.list_for_admin(status_filter)
+
+
+@app.get("/api/admin/payments/{pymt_txn_id}/proof", summary="A request's proof of payment", tags=["Admin"])
+async def admin_payment_proof(pymt_txn_id: str, admin_id: str = Depends(get_admin_user_id)):
+    return _proof_response(*await payment_service.proof_file(admin_id, _payment_id(pymt_txn_id), admin=True))
+
+
+@app.post("/api/admin/payments/{pymt_txn_id}/approve", summary="Approve: add the credits once", tags=["Admin"])
+async def admin_approve(pymt_txn_id: str, admin_id: str = Depends(get_admin_user_id)):
+    return await payment_service.decide(admin_id, _payment_id(pymt_txn_id), approve=True)
+
+
+@app.post("/api/admin/payments/{pymt_txn_id}/reject", summary="Reject with a reason", tags=["Admin"])
+async def admin_reject(pymt_txn_id: str, body: RejectRequest, admin_id: str = Depends(get_admin_user_id)):
+    return await payment_service.decide(admin_id, _payment_id(pymt_txn_id), approve=False, reason=body.reason.strip())
 
 
 @app.get(
