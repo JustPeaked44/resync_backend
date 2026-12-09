@@ -102,7 +102,8 @@ def test_a_paper_with_many_sections_compares_only_the_important_pairs(monkeypatc
     roles = {n: n for n in names}
     kept = pairing.rule_pairs(sections, roles)
     assert 0 < len(kept) < 28                                      # 28 = every pair of 8 sections
-    assert all(pairing.importance_rank(names[i], names[j])[0] <= 1 for i, j in kept)
+    assert all(pairing.basis_for(names[i], names[j])["basis"] == "literature" for i, j in kept)   # a published checklist asks for each
+    assert (0, 7) not in kept                                      # abstract with conclusion: a design decision, left out when many
     assert {(2, 4), (2, 7)} <= set(kept)                           # objectives with methodology and with conclusion
     assert (1, 3) not in kept                                      # introduction with the literature review: not important
     monkeypatch.setattr(pairing, "ALL_PAIRS_LIMIT", 60)
