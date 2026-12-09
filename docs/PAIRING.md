@@ -29,22 +29,26 @@ The code is in `services/pairing.py`, `services/v7_scan.py` (`comparable_section
 
 **Cross-section pairs (`pair_type: "cross_section"`).** Two sections are compared when their roles must agree, wherever they sit in the paper. A role pair that happens to sit next to each other (for example results then conclusion) is still a cross-section pair, because the roles chose it, not their position; the API rates those itself, on the start of both sections. When no section role is recognised, every pair of sections that do not follow each other is compared (two sections that follow each other are still left out). Each role pair in the table below comes with the relationship that is checked: Each role pair in the table below comes with the relationship that is checked:
 
-| Roles | What is checked |
-|---|---|
-| objectives ↔ methodology | The methods described can actually answer the stated objectives. |
-| objectives ↔ results | The results report on each objective the paper set. |
-| objectives ↔ discussion | The discussion interprets the results against the stated objectives. |
-| objectives ↔ conclusion | The conclusion answers the objectives the paper set out. |
-| methodology ↔ results | The results come from the methods described: same design, participants, instruments and analysis. |
-| methodology ↔ discussion | The discussion stays within what the methods can support. |
-| methodology ↔ conclusion | The conclusions are supported by the methods that were used. |
-| introduction ↔ conclusion | The conclusion answers the problem raised in the introduction. |
-| abstract ↔ results | The abstract reports the same results. |
-| abstract ↔ conclusion | The abstract's conclusion matches the paper's conclusion. |
-| abstract ↔ methodology | The abstract describes the same methods. |
-| abstract ↔ objectives | The abstract states the same aims. |
-| results ↔ conclusion | The conclusion only claims what the results show. |
-| discussion ↔ conclusion | The conclusion agrees with how the discussion interpreted the results. |
+| Roles | What is checked | Basis |
+|---|---|---|
+| objectives ↔ methodology | The methods described can actually answer the stated objectives. | literature (direct): JBI, CASP, Morse 2002, Maxwell & Loomis 2002 |
+| objectives ↔ results | The results report on each objective the paper set. | literature (indirect): CASP |
+| objectives ↔ discussion | The discussion interprets the results against the stated objectives. | literature (indirect): CASP |
+| objectives ↔ conclusion | The conclusion answers the objectives the paper set out. | literature (indirect): CASP |
+| methodology ↔ results | The results come from the methods described: same design, participants, instruments and analysis. | literature (direct): JBI |
+| methodology ↔ discussion | The discussion stays within what the methods can support. | literature (direct): JBI |
+| methodology ↔ conclusion | The conclusions are supported by the methods that were used. | literature (indirect): JBI |
+| introduction ↔ conclusion | The conclusion answers the problem raised in the introduction. | design-decision |
+| abstract ↔ results | The abstract reports the same results. | design-decision |
+| abstract ↔ conclusion | The abstract's conclusion matches the paper's conclusion. | design-decision |
+| abstract ↔ methodology | The abstract describes the same methods. | design-decision |
+| abstract ↔ objectives | The abstract states the same aims. | design-decision |
+| results ↔ conclusion | The conclusion only claims what the results show. | literature (direct): JBI |
+| discussion ↔ conclusion | The conclusion agrees with how the discussion interpreted the results. | literature (direct): JBI |
+
+**Basis of each rule.** "literature" means a source that was opened and read asks the same or a nearby question (the citation keys are in `pairing.provenance.sources`; the exact question numbers are in `pairing.provenance.cross_section[].note`). "direct" means the source asks that very question; "indirect" means the source asks a nearby one and applying it to this pair of sections is Resync's own step. "design-decision" means the owner chose the rule and no opened source states it. The abstract pairs are the weakest. No study validates this exact set of pairs (see `docs/METHOD_BASIS.md`).
+
+Sources opened and read on 2026-12-09: JBI Critical Appraisal Checklist for Qualitative Research; CASP Qualitative Research Checklist (31.05.13, a copy hosted at UBC); Morse et al. (2002); Maxwell & Loomis (2002; the book details were not on the pages read).
 
 **How a section gets its role.** From its heading (`services/parser.ROLE_MAPPING`). When a paper has no section for the
 objective or purpose, methodology, results, discussion or conclusion under those usual words, other wording is accepted for that

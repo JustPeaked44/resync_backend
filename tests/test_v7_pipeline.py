@@ -238,7 +238,7 @@ def test_full_v7_response_contract_and_legacy_deserialization(assembled_scan):
                          "skipped_reason", "culprit_sentences", "explanation", "severity", "failed_dimension",
                          "index_a", "index_b", "adjacent",
                          # why the pair was compared, what it checks, the text compared and the AI review (services/pairing.py)
-                         "pair_id", "pair_type", "pair_reason", "relationship_checked", "roles", "compared_passages", "ai_review",
+                         "pair_id", "pair_type", "pair_reason", "relationship_checked", "rule_basis", "roles", "compared_passages", "ai_review",
                          "user_included", "user_modified",
                          # how each check earned its point (Phase 2: services/v7_scan.py manuscript_score)
                          "score_trace", "figures_in_sections", "recommendations_dropped",

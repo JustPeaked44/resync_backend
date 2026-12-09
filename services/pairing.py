@@ -50,6 +50,102 @@ CROSS_ROLE_PAIRS = set(CROSS_RELATIONSHIPS)
 API_CROSS_ROLE_PAIRS = {frozenset(("results", "conclusion")), frozenset(("discussion", "conclusion"))}
 WORKER_CROSS_ROLE_PAIRS = CROSS_ROLE_PAIRS - API_CROSS_ROLE_PAIRS
 
+# ---------------------------------------------------------------- why each rule exists (provenance; changes no score)
+# Every cross-section rule carries a "basis": "literature" (with SOURCES keys) or "design-decision" (the owner chose it and
+# no opened source states it). "strength" says how directly the cited text supports the rule: "direct" (the source asks that very
+# question), "indirect" (the source asks a nearby question and the rule is an extension of it) or None for a design decision.
+# A citation is listed only for a source that was opened and read (checked 2026-12-09). Never add one from memory.
+SOURCES: Dict[str, Dict[str, str]] = {
+    "jbi_qualitative": {
+        "citation": "JBI Critical Appraisal Checklist for Qualitative Research (Joanna Briggs Institute, University of Adelaide), 10 questions.",
+        "url": "https://jbi.global/sites/default/files/2020-07/Checklist_for_Qualitative_Research.pdf",
+        "checked": "2026-12-09 (opened, text read)"},
+    "casp_qualitative": {
+        "citation": "CASP Qualitative Research Checklist, 10 questions, 31.05.13 version (Critical Appraisal Skills Programme), CC BY-NC-SA 3.0.",
+        "url": "https://blogs.ubc.ca/ghr3ginakhalaf/files/2018/01/CASP.pdf (a copy hosted at UBC; www.casp-uk.net is the publisher)",
+        "checked": "2026-12-09 (opened, text read; the copy, not casp-uk.net)"},
+    "morse_2002": {
+        "citation": "Morse, J. M., Barrett, M., Mayan, M., Olson, K., & Spiers, J. (2002). Verification strategies for establishing reliability and "
+                    "validity in qualitative research. International Journal of Qualitative Methods, 1(2).",
+        "url": "https://sites.ualberta.ca/~iiqm/backissues/1_2final/pdf/morseetal.pdf",
+        "checked": "2026-12-09 (opened, text read)"},
+    "maxwell_loomis_2002": {
+        "citation": "Maxwell, J. A., & Loomis, D. M. (2002). Mixed methods design: an alternative approach (chapter with the interactive model of "
+                    "design). The book details were not on the pages read, so they are not given here.",
+        "url": "https://study.sagepub.com/sites/default/files/Maxwell%20and%20Loomis%202002.pdf",
+        "checked": "2026-12-09 (opened, text read; bibliographic details unverified)"},
+}
+
+DESIGN_DECISION = {"basis": "design-decision", "sources": [], "strength": None}
+
+
+def _lit(sources: List[str], strength: str, note: str) -> Dict[str, Any]:
+    return {"basis": "literature", "sources": sources, "strength": strength, "note": note}
+
+
+def _design(note: str) -> Dict[str, Any]:
+    return {**DESIGN_DECISION, "note": note}
+
+
+CROSS_BASIS: Dict[frozenset, Dict[str, Any]] = {
+    frozenset(("objectives", "methodology")): _lit(
+        ["jbi_qualitative", "casp_qualitative", "morse_2002", "maxwell_loomis_2002"], "direct",
+        "JBI Q2 asks for congruity between the research methodology and the research question or objectives; CASP Q3 asks whether the "
+        "design was appropriate to the aims; Morse et al. list methodological coherence as a verification strategy; Maxwell and Loomis "
+        "present research questions and methods as interacting parts of one design."),
+    frozenset(("methodology", "results")): _lit(
+        ["jbi_qualitative"], "direct",
+        "JBI Q4 asks for congruity between the research methodology and the representation and analysis of data."),
+    frozenset(("methodology", "discussion")): _lit(
+        ["jbi_qualitative"], "direct",
+        "JBI Q5 asks for congruity between the research methodology and the interpretation of results."),
+    frozenset(("methodology", "conclusion")): _lit(
+        ["jbi_qualitative"], "indirect",
+        "JBI Q5 (methodology and interpretation of results) and Q10 (conclusions flow from the analysis); extending both to the "
+        "conclusion section is Resync's own step."),
+    frozenset(("objectives", "discussion")): _lit(
+        ["casp_qualitative"], "indirect",
+        "CASP Q9 asks whether the findings are discussed in relation to the original research question; applying it to the "
+        "discussion section is Resync's own step."),
+    frozenset(("objectives", "results")): _lit(
+        ["casp_qualitative"], "indirect",
+        "CASP Q9 (findings related to the original research question); applying it to the results section is Resync's own step."),
+    frozenset(("objectives", "conclusion")): _lit(
+        ["casp_qualitative"], "indirect",
+        "CASP Q9 (findings related to the original research question); the conclusion answering the objectives is Resync's extension."),
+    frozenset(("results", "conclusion")): _lit(
+        ["jbi_qualitative"], "direct",
+        "JBI Q10 asks whether the conclusions drawn flow from the analysis, or interpretation, of the data."),
+    frozenset(("discussion", "conclusion")): _lit(
+        ["jbi_qualitative"], "direct",
+        "JBI Q10: the conclusions flow from the analysis, or interpretation, of the data."),
+    frozenset(("introduction", "conclusion")): _design(
+        "No opened source states this pair. The conclusion answering the problem raised in the introduction is a design decision."),
+    frozenset(("abstract", "results")): _design(
+        "No opened source states this pair. Abstract consistency with the paper is a design decision; no journal-review guide was opened."),
+    frozenset(("abstract", "conclusion")): _design(
+        "No opened source states this pair. Weakest basis: a design decision, no journal-review guide was opened."),
+    frozenset(("abstract", "methodology")): _design(
+        "No opened source states this pair. Weakest basis: a design decision, no journal-review guide was opened."),
+    frozenset(("abstract", "objectives")): _design(
+        "No opened source states this pair. Weakest basis: a design decision, no journal-review guide was opened."),
+}
+
+def basis_for(role_a: str, role_b: str) -> Dict[str, Any]:
+    """The provenance of the rule behind a pair of roles."""
+    return CROSS_BASIS.get(frozenset((role_a, role_b)), _design("Not a rule pair: compared because the user added it, or no role was recognised."))
+
+
+def provenance_report() -> Dict[str, Any]:
+    """Every rule with its basis, for the pairing object of a report and for docs/PAIRING.md."""
+    return {
+        "sources": SOURCES,
+        "cross_section": [{"roles": sorted(pair), **CROSS_BASIS[pair]} for pair in sorted(CROSS_BASIS, key=lambda item: sorted(item))],
+        "validation_note": ("No study validates this exact set of pairs or the combined score; validation against human ratings is pending "
+                            "(docs/METHOD_BASIS.md)."),
+    }
+
+
 PAIRING_RULES = {
     "rules_version": RULES_VERSION,
     "chosen_by": "fixed rules (not by the model, not by spaCy)",
@@ -57,7 +153,9 @@ PAIRING_RULES = {
     "cross_section_grouping": ("Far-apart pairs are scored per role pair. When a paper has several sections with the same role (for example "
                                "three methodology subsections and two results subsections), all their pairs form one group that counts as ONE "
                                "check, scored at the lowest score in the group, so subsections do not inflate the number of checks."),
-    "cross_section_pairs": [{"roles": sorted(pair), "checks": text} for pair, text in sorted(CROSS_RELATIONSHIPS.items(), key=lambda item: sorted(item[0]))],
+    "cross_section_pairs": [{"roles": sorted(pair), "checks": text, "basis": CROSS_BASIS[pair]["basis"], "sources": CROSS_BASIS[pair]["sources"]}
+                            for pair, text in sorted(CROSS_RELATIONSHIPS.items(), key=lambda item: sorted(item[0]))],
+    "provenance": provenance_report(),
     "no_roles_rule": "When no section role is recognised, every pair of sections that do not follow each other is compared.",
     "user_rule": "You can add up to {} pairs of your own and remove any pair before scanning; changed pairs are marked.".format(MAX_USER_PAIRS),
     "compared_text": "The model reads about {} words of each section: the START of both sections.".format(WINDOW_WORDS),
@@ -157,8 +255,12 @@ def describe_pair(sections: List[Dict[str, Any]], roles: Dict[str, str], index_a
         reason = (f'"{name_a}" is the {ROLE_LABELS.get(role_a, role_a).lower()} and "{name_b}" is the '
                   f'{ROLE_LABELS.get(role_b, role_b).lower()}. These must agree wherever they sit in the paper.')
         checks = CROSS_RELATIONSHIPS.get(frozenset((role_a, role_b))) or "The two sections must agree on aims, methods, claims and figures."
-    return {"pair_type": kind, "pair_reason": reason, "relationship_checked": checks,
-            "roles": {"section_a": role_a, "section_b": role_b}}
+    out = {"pair_type": kind, "pair_reason": reason, "relationship_checked": checks,
+           "roles": {"section_a": role_a, "section_b": role_b}}
+    if kind == "cross_section":
+        basis = basis_for(role_a, role_b)
+        out["rule_basis"] = {"basis": basis["basis"], "strength": basis["strength"], "sources": basis["sources"], "note": basis["note"]}
+    return out
 
 
 def compared_passages(sections: List[Dict[str, Any]], index_a: int, index_b: int) -> Dict[str, Any]:
