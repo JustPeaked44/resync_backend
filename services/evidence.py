@@ -40,7 +40,12 @@ VALIDATED: frozenset = frozenset()   # the owner moves a provisional role pair h
 
 
 def is_provisional(role_a: Optional[str], role_b: Optional[str]) -> bool:
+    from services import scoring_profiles
     key = frozenset((role_a, role_b))
+    # Profile proof_v1 releases them (owner approved 2026-12-11): each has a recorded guideline above and they held 23 of the 40
+    # planted problems of the project's test set. NOT expert-validated, so they stay out of VALIDATED.
+    if scoring_profiles.enabled("proof_v1"):
+        return False
     return key in PROVISIONAL and key not in VALIDATED
 
 

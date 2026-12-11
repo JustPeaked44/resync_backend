@@ -19,6 +19,7 @@ MAX_OBJECTIVES = 12
 # wherever the thing is described or tested, so it is only reported when no part addresses it (design choice).
 _INQUIRY = re.compile(r"(?i)^\W*(?:\d+[.)]\s*)?to\s+(?:gather|determine|identify|assess|evaluate|describe|examine|investigate|measure|"
                       r"compare|find out|know|analy[sz]e|explore|ascertain)\b")
+_FINDINGS_NAME = re.compile(r"(?i)result|finding")
 PARTS = {"methods": ("methodology",), "findings": ("results", "discussion"), "conclusion": ("conclusion",)}
 PART_NAME = {"methods": "Methodology", "findings": "Findings", "conclusion": "Conclusion"}
 
@@ -142,8 +143,19 @@ async def judge(sections, roles) -> Dict[str, Any]:
                     break
         findings.append({"objective": objective, "missing": missing,
                          "searched": sorted({i for d in mine for i in indexes[d["part"]]}), "in_methods": in_methods, "reference": reference,
-                         "severity": "Moderate" if nowhere else "Minor", "answer_indexes": indexes[missing[0]]})
+                         "severity": "Moderate" if nowhere else "Minor",
+                         # the section actually headed Results or Findings is where the answer belongs, so it is tried first
+                         "answer_indexes": sorted(indexes[missing[0]], key=lambda i: not _FINDINGS_NAME.search(sections[i]["name"]))})
     return {"status": "ran", "findings": findings}
+
+
+def _add_after(text: str, used: set):
+    """The sentence the missing answer would follow: the last full sentence of the section that no other card marks."""
+    for sentence in reversed(re.split(r"(?<=[.!?])\s+|\n+", text or "")):
+        sentence = sentence.strip()
+        if len(sentence) >= 40 and sentence.endswith((".", "!", "?")) and sentence not in used:
+            return sentence
+    return None
 
 
 async def apply(flow, sections, roles) -> str:
@@ -151,6 +163,7 @@ async def apply(flow, sections, roles) -> str:
     from services import v7_scan
     result = await judge(sections, roles)
     shown = {item.get("quote") for pair in flow for item in (pair.get("explanation") or {}).get("highlighted_inconsistencies") or []}
+    marked = set()
     for finding in result["findings"]:
         objective, reference = finding["objective"], finding["reference"]
         if objective["quote"] in shown:      # the fixed trace already reports this objective
@@ -169,8 +182,18 @@ async def apply(flow, sections, roles) -> str:
         explanation["highlighted_inconsistencies"].append({"section": objective["section"], "quote": objective["quote"],
                                                            "what": why, "why": why, "source": "objective check",
                                                            "searched": [sections[i]["name"] for i in finding["searched"]]})
+        # The card points at where the answer is missing, not at the objective: that is the part to change.
+        index = finding["answer_indexes"][0]
+        target = next((i for i in finding["answer_indexes"] if sections[i]["name"] in (pair["section_a"], pair["section_b"])), index)
+        place = _add_after(sections[target].get("text"), marked)
+        if place:
+            marked.add(place)
+            fix = (f'Add after the highlighted sentence what was obtained for this objective: "{" ".join(objective["quote"].split())}" '
+                   "Or revise the objective.")
         explanation["recommendations"].append({
-            "section": objective["section"], "original_sentence": objective["quote"], "kind": "note", "recommended_revision": fix,
+            "section": sections[target]["name"] if place else objective["section"],
+            "original_sentence": place or objective["quote"], "evidence_sentence": objective["quote"] if place else None,
+            "kind": "note", "recommended_revision": fix,
             "issue": why, "action": fix, "category": "objectives",
             "source": "Objective check: the AI read each part for each objective, and a second reading confirmed the gap"})
         if reference and reference["section"] in (pair["section_a"], pair["section_b"]):

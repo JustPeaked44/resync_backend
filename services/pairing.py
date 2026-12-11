@@ -379,6 +379,13 @@ def ai_review_reason(pair: Dict[str, Any], always_reviewed: Set[int], threshold:
     rating = pair["scores"].get("overall_coherence")
     if pair.get("found_by_full_check"):
         return {"reviewed": True, "reason": "Found by the check that reads the whole paper; a second AI review confirmed the disagreement."}
+    from services import scoring_profiles
+    if scoring_profiles.enabled("proof_v1") and not pair.get("user_included"):   # pairs are chosen by rule, never by rating
+        if pair.get("explanation") is not None:
+            return {"reviewed": True, "reason": "The pairing rules chose this pair for review."}
+        if pair.get("not_selected"):
+            return {"reviewed": False, "reason": "Not sent to the AI: it was not among the pairs the rules chose for review."}
+        return {"reviewed": False, "reason": "The pairing rules chose this pair, but the AI review did not finish."}
     if pair.get("user_included"):
         why = "You added this pair, so the AI always reviews it"
     elif id(pair) in always_reviewed:
@@ -444,6 +451,24 @@ def default_pair(index_a: int, index_b: int, sections: List[Dict[str, Any]], rol
 ALL_PAIRS_LIMIT = int(os.getenv("ALL_PAIRS_LIMIT", "60"))
 
 
+# Profile proof_v1: the parts that are never left out of a long paper, and the parts of the study each is compared with.
+FRONT_ROLES = ("abstract", "introduction", "literature", "objectives")
+ANCHOR_ROLES = ("objectives", "methodology", "results", "conclusion")
+
+
+def front_pairs(sections: List[Dict[str, Any]], roles: Dict[str, str]) -> List[Tuple[int, int]]:
+    """Every abstract, introduction, literature and objectives section paired with the main section of each part of the study (the
+    longest of its role, and any headed exactly by the role's name). Which sections count as main is a design choice."""
+    role = [_role(sections, roles, i) for i in range(len(sections))]
+    anchors = set()
+    for kind in ANCHOR_ROLES:
+        mine = [i for i, r in enumerate(role) if r == kind]
+        if mine:
+            anchors.add(max(mine, key=lambda i: len(sections[i].get("text") or "")))
+            anchors.update(i for i in mine if sections[i]["name"].strip().lower() == kind)
+    return sorted({(min(i, a), max(i, a)) for i, r in enumerate(role) if r in FRONT_ROLES for a in anchors if i != a})
+
+
 def rule_pairs(sections: List[Dict[str, Any]], roles: Dict[str, str]) -> List[Tuple[int, int]]:
     """Every pair the rules compare: every section with every other section, as cross-section pairs (the sections the person chose, or
     every comparable section). When that is more than ALL_PAIRS_LIMIT pairs, only the important pairs are kept (the fixed role pairs with a
@@ -454,11 +479,12 @@ def rule_pairs(sections: List[Dict[str, Any]], roles: Dict[str, str]) -> List[Tu
     if scoring_profiles.enabled("evidence_v1"):   # candidate profile, OFF by default: only pairs with a source or a written reason
         from services import evidence
         every = evidence.justified_pairs(every, sections, roles)
+    front = front_pairs(sections, roles) if scoring_profiles.enabled("proof_v1") else []   # candidate profile, OFF by default
     if len(every) <= ALL_PAIRS_LIMIT:
-        return every
+        return sorted(set(every) | set(front))
     important = [(i, j) for i, j in every
                  if basis_for(_role(sections, roles, i), _role(sections, roles, j))["basis"] == "literature"]
-    return important or every
+    return sorted(set(important) | set(front)) if important else every
 
 
 def rule_pairs_to_rate(sections: List[Dict[str, Any]], roles: Dict[str, str], have: Set[Tuple[int, int]]) -> List[Tuple[int, int]]:

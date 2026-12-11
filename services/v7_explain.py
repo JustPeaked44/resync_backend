@@ -273,7 +273,9 @@ def normalize_explanation(raw, scores, role_a, text_a, role_b, text_b, adjacent=
         match = re.search(pattern, source[section], flags=re.I)
         return match.group() if match else closest_sentence(cleaned, source[section])
 
-    issues, unverified = [], []
+    issues, unverified, rejected = [], [], []
+    from services import scoring_profiles
+    keep_rejected = scoring_profiles.enabled("proof_v1")   # candidate profile, OFF by default: keep the quotes the check refused
     for item in raw.get("highlighted_inconsistencies", []) if isinstance(raw.get("highlighted_inconsistencies"), list) else []:
         if isinstance(item, dict):
             section = section_name(item.get("section"))
@@ -285,6 +287,10 @@ def normalize_explanation(raw, scores, role_a, text_a, role_b, text_b, adjacent=
                                    "what": friendly(item["what"]), "why": friendly(item["why"])})
                 else:       # ...but it is remembered as unverified, so a real problem is not lost because one answer slipped
                     unverified.append({"section": section, "what": friendly(item["what"]), "why": friendly(item["why"])})
+                    if keep_rejected:
+                        rejected.append({"section": section, "quote": item.get("quote"), "kind": "finding",
+                                         "what": friendly(item["what"]), "reason": "These words are not in the section."})
+                        unverified[-1]["quote"] = item.get("quote")
     recommendations = []
     for item in raw.get("recommendations", []) if isinstance(raw.get("recommendations"), list) else []:
         if not isinstance(item, dict):
@@ -308,6 +314,9 @@ def normalize_explanation(raw, scores, role_a, text_a, role_b, text_b, adjacent=
             quote = verified(section, item.get("sentence"))
             if quote:
                 references.append({"section": section, "sentence": quote})
+            elif keep_rejected and section and item.get("sentence"):
+                rejected.append({"section": section, "quote": item.get("sentence"), "kind": "other side", "what": "",
+                                 "reason": "These words are not in the section."})
     bridges = []
     for item in raw.get("bridges", []) if isinstance(raw.get("bridges"), list) else []:
         if not isinstance(item, dict):
@@ -344,7 +353,7 @@ def normalize_explanation(raw, scores, role_a, text_a, role_b, text_b, adjacent=
                            for key in ("a_says", "b_says")},
             "highlighted_inconsistencies": issues,
             "recommendations": recommendations, "reference_list": references, "bridges": bridges,
-            "unverified": unverified[:5] if severity == "None" else []}
+            "unverified": unverified[:5] if severity == "None" else [], **({"rejected_quotes": rejected[:10]} if rejected else {})}
 
 
 async def _settle_category(result, raw, scores):
@@ -408,6 +417,13 @@ CATEGORY_TEST = (
     '"context_alignment". If none, do not report it.')
 
 
+# Which section a recommendation changes (profile proof_v1): the research problem is what the other parts answer to.
+ADVICE_SIDE = (
+    " If the conclusion, results or literature review is about a different study, or does not answer the research problem or "
+    "objectives, write the recommendation for THAT section and tell the student to fix it. Never advise rewriting the research "
+    "problem or the objectives to match it.")
+
+
 def _focus_note(role_a, role_b, numbers):
     from services import evidence, scoring_profiles
     rule = evidence.REVIEW_NOTE if scoring_profiles.enabled("evidence_v1") else ""   # candidate profile, OFF by default
@@ -416,7 +432,7 @@ def _focus_note(role_a, role_b, numbers):
                  "a figure, work out which people, phase, measure and denominator it describes before comparing it.")
     if scoring_profiles.enabled("proof_v1"):
         rule += (" For every inconsistency, reference_list must hold the exact sentence of the OTHER section that it conflicts "
-                 "with; a finding without both sentences costs no points." + CATEGORY_TEST)
+                 "with; a finding without both sentences costs no points." + CATEGORY_TEST + ADVICE_SIDE)
     roles = SECTION_ROLES.get()
     if not roles or not scoring_profiles.enabled("applicability_v1"):
         return rule

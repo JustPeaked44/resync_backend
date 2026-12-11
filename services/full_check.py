@@ -206,6 +206,21 @@ async def _ask(prompt: str, label: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+# Without this the reading step skips "background" text, and a literature section that says which model the study itself uses was
+# never compared with the methodology (audit of 2026-12-11).
+OWN_SYSTEM_NOTE = ("Always list every statement about what THIS study's own system or method uses (model names, tools, versions, "
+                   "platforms, minimum requirements), even inside background or literature text or beside a citation.")
+
+
+def _own_system_note() -> str:
+    return OWN_SYSTEM_NOTE if scoring_profiles.enabled("proof_v1") else ""   # candidate profile, OFF by default
+
+
+def _fact_prompt(template: str) -> str:
+    note = _own_system_note()
+    return template.replace("Return JSON:", note + "\nReturn JSON:", 1) if note else template
+
+
 def _reused() -> None:
     """Counts an answer taken from an earlier scan of the same text, so the report can say so."""
     run = _run.get()
@@ -216,12 +231,12 @@ def _reused() -> None:
 async def _extract(section: str, chunk: str) -> Optional[List[Dict[str, str]]]:
     """The checkable statements of one piece of one section, each with a sentence that really is in the text."""
     _failure_kind.set(None)
-    key = VerdictCache.fingerprint("full-check-facts", VERSION, section, chunk)
+    key = VerdictCache.fingerprint("full-check-facts", VERSION, section, chunk, *([_own_system_note()] if _own_system_note() else []))
     saved = (await VerdictCache.get_many([key])).get(key)
     if saved is not None and isinstance(saved.get("facts"), list):
         _reused()
         return saved["facts"]
-    raw = await _ask(FACT_PROMPT.format(section=section, text=chunk), f"read {section}")
+    raw = await _ask(_fact_prompt(FACT_PROMPT).format(section=section, text=chunk), f"read {section}")
     if raw is None:
         return None
     if not isinstance(raw.get("facts"), list):
@@ -236,6 +251,7 @@ async def _extract(section: str, chunk: str) -> Optional[List[Dict[str, str]]]:
             continue
         quote = " ".join(quote.split())
         if len(quote) > 500 or not gemini.verify_quote(quote, chunk)[1]:   # an invented or altered "quote" is dropped
+            logger.info("Whole-paper check rejected a quote (not in the text): %.300s", quote)
             continue
         kind = item.get("kind") if item.get("kind") in KINDS else "claim"
         facts.append({"kind": kind, "statement": " ".join(statement.split())[:240], "quote": quote})
@@ -247,13 +263,14 @@ async def _extract_group(members: List[tuple], sections: List[Dict[str, Any]]) -
     """Like _extract, for several pieces of different sections in one request. Each fact carries "index", the section whose piece
     contains its quote; a quote that is in none of the pieces is dropped, as in _extract."""
     names = [sections[index]["name"] for index, _ in members]
-    key = VerdictCache.fingerprint("full-check-facts-multi", VERSION, names, [chunk for _, chunk in members])
+    key = VerdictCache.fingerprint("full-check-facts-multi", VERSION, names, [chunk for _, chunk in members],
+                                   *([_own_system_note()] if _own_system_note() else []))
     saved = (await VerdictCache.get_many([key])).get(key)
     if saved is not None and isinstance(saved.get("facts"), list):
         _reused()
         return saved["facts"]
     text = "\n\n".join(f"[PART: {name}]\n{chunk}" for name, (_, chunk) in zip(names, members))
-    raw = await _ask(FACT_PROMPT_MULTI.format(text=text), f"read {len(members)} parts")
+    raw = await _ask(_fact_prompt(FACT_PROMPT_MULTI).format(text=text), f"read {len(members)} parts")
     if raw is None:
         return None
     if not isinstance(raw.get("facts"), list):
@@ -271,6 +288,7 @@ async def _extract_group(members: List[tuple], sections: List[Dict[str, Any]]) -
             continue
         owner = next((index for index, chunk in members if gemini.verify_quote(quote, chunk)[1]), None)
         if owner is None:
+            logger.info("Whole-paper check rejected a quote (not in the text): %.300s", quote)
             continue
         kind = item.get("kind") if item.get("kind") in KINDS else "claim"
         facts.append({"kind": kind, "statement": " ".join(statement.split())[:240], "quote": quote, "index": owner})
@@ -620,8 +638,11 @@ def _commit(flow: List[Dict[str, Any]], sections: List[Dict[str, Any]], found) -
     """Adds the confirmed mismatches to the report. Returns how many."""
     candidates, confirmed = found
     added = 0
+    counted = [q for p in flow for q in (p.get("explanation") or {}).get("version_quotes") or []]   # fixed rule, already charged
     for number, verdict in confirmed.items():
         c = candidates[number - 1]
+        if any(side["quote"] in q or q in side["quote"] for side in (c["a"], c["b"]) for q in counted):
+            continue
         pair = _ensure_pair(flow, sections, c["a"]["index"], c["b"]["index"])
         _add_finding(pair, sections, c, verdict["severity"], verdict["fixed_sentence"])
         added += 1

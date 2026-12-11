@@ -1,8 +1,8 @@
 """Profile proof_v1 (OFF by default): no points without a finding that can be shown.
 
 Before anything is scored, every finding must have (design choice, pending expert validation):
-  1. a section pairing on its area's list (services/applicability.py), or both conflicting fragments inside one sentence;
-  2. an exact quote from both sides; for something missing, the promise and the list of sections searched;
+  1. an exact quote from both sides, or both conflicting fragments inside one sentence;
+  2. for something missing: the promise, the list of sections searched, and a pairing on its area's list (services/applicability.py);
   3. evidence from this scan: a finding carried over from an earlier version is not re-checked, so it costs nothing.
 A finding that fails is not dropped: it is listed under "To check", with the reason, and takes no points.
 """
@@ -147,7 +147,8 @@ def apply(flow, sections, roles) -> Dict[str, List[Dict[str, Any]]]:
             part = next((part_of.get(r.get("category")) for r in recs if _same(r.get("original_sentence"), item.get("quote"))), None)
             part = part if part in charges else pair.get("failed_dimension")
             found, why_not = proof_of(item, explanation, texts)
-            if found and not found["within"] and part not in listed:
+            # a conflict quoted from both sides counts wherever it is (owner decision 2026-12-11); the list still holds the rest
+            if found and not found["within"] and len(found["quotes"]) < 2 and part not in listed:
                 found, why_not = None, NOT_LISTED
             (shown if found else held).append((item, found or why_not, part))
         counted = _once(shown, pair.get("failed_dimension"))
@@ -159,7 +160,7 @@ def apply(flow, sections, roles) -> Dict[str, List[Dict[str, Any]]]:
                 item, found, _ = mine[0]
                 proof.append({"part": part, "severity": grade, "section_a": names[0], "section_b": names[1], "what": item.get("what"),
                               "rationale": None if found["within"] else listed.get(part),
-                              "basis": None if found["within"] else applicability.basis(part, *kinds), **found})
+                              "basis": None if found["within"] or part not in listed else applicability.basis(part, *kinds), **found})
         bad_quotes = [item.get("quote") for item, _, _ in held]
         for item, why_not, part in held:
             to_check.append({"part": part, "section_a": names[0], "section_b": names[1], "section": item.get("section"),

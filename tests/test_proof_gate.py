@@ -80,10 +80,10 @@ def test_an_aim_that_differs_between_abstract_and_results_is_a_listed_context_pa
     assert "claim_support" in applicability.parts_for("methodology", "discussion")
 
 
-def test_an_unlisted_pairing_takes_no_points_but_an_error_inside_one_sentence_does():
+def test_both_quotes_count_outside_the_list_and_so_does_an_error_inside_one_sentence():
     both = [{"section": "results", "sentence": FINDING}]
     pair = _pair([_item()], both, part="methodology_fit")
-    assert proof_gate.apply([pair], SECTIONS, ROLES)["to_check"][0]["reason"] == proof_gate.NOT_LISTED
+    assert proof_gate.apply([pair], SECTIONS, ROLES)["to_check"] == [] and pair["severity"] == "Moderate"
     pair = _pair([_item(within=True)], part="numeric_consistency")
     proof_gate.apply([pair], SECTIONS, ROLES)
     assert pair["severity"] == "Moderate" and pair["within_section"] == "conclusion"
@@ -99,7 +99,8 @@ def test_an_unverified_area_has_no_number_and_is_left_out_of_the_overall(monkeyp
     flow = [{"section_a": "results", "section_b": "conclusion", "severity": "None", "roles": {"section_a": "results", "section_b": "conclusion"},
              "scores": {"overall_coherence": 0.6, "claim_support": 0.64}}]
     breakdown = {name: {"score": 100.0, "items": 1, "deductions": []} for name in coverage.NAMES.values()}
-    status = {"area_review": {part: {"status": "ran", "agree": 2 if part == "claim_support" else 0} for part in coverage.NAMES}}
+    agree = [{"verdict": "agree", "section_a": "results", "section_b": "conclusion"}]
+    status = {"area_review": {part: {"status": "ran", "comparisons": agree if part == "claim_support" else []} for part in coverage.NAMES}}
     out, overall = coverage.finalize(breakdown, flow, status)
     assert out["logical_support"]["score"] == 100.0 and out["logical_support"]["coverage"]["state"] == "checked"
     assert out["operational_alignment"]["score"] == "N/A" and overall == 100.0
@@ -116,3 +117,58 @@ def test_a_partly_reviewed_area_is_not_verified(monkeypatch):
     out, overall = coverage.finalize(breakdown, flow, status)
     assert out["logical_support"]["score"] == "N/A" and out["logical_support"]["coverage"]["note"] == "Partially checked: 1 of 2 pairings."
     assert overall is None
+
+
+def test_a_serious_problem_with_no_advice_still_costs_points_and_gets_a_card(monkeypatch):
+    from services.v7_scan import assemble_flow, flatten_explanations, manuscript_score
+    sections = [{"name": "Objectives", "text": "This study explores why patients adopt folk medicine in their town."},
+                {"name": "Conclusion", "text": "The study found that humor significantly enhanced the attention of the students."}]
+    keys = ("objectives_alignment", "methodology_fit", "numeric_consistency", "claim_support")
+
+    def scored():
+        flow = assemble_flow(sections, [{"index_a": 0, "index_b": 1,
+                                         "scores": {"pair_weight": 1, "overall_coherence": 0.8, **{k: 0.8 for k in keys}}}])
+        explanation = {"severity": "Critical", "failed_dimension": "objectives_alignment", "also_failed": {}, "coherence_scores": {},
+                       "highlighted_inconsistencies": [{"section": "Conclusion", "quote": sections[1]["text"],
+                                                        "what": "A different study", "why": "Not about the research problem."}],
+                       "recommendations": [], "reference_list": [], "bridges": []}
+        flow[0].update(explanation=explanation, severity="Critical", failed_dimension="objectives_alignment")
+        _, cards = flatten_explanations(flow, sections)
+        return flow[0], cards, manuscript_score(flow)[0]
+
+    monkeypatch.setenv("SCORING_PROFILES", "proof_v1")
+    pair, cards, score = scored()
+    assert pair["severity"] == "Critical" and score < 100
+    assert [card["section"] for card in cards] == ["Conclusion"]
+    monkeypatch.setenv("SCORING_PROFILES", "")
+    pair, cards, score = scored()   # default behaviour is unchanged: without advice the grade is withdrawn
+    assert pair["advice_filtered"] == "Critical" and not cards
+
+
+def test_a_long_paper_still_compares_the_front_parts_under_proof_v1(monkeypatch):
+    from services import pairing
+    names = ["abstract", "introduction", "related literature", "objectives", "methodology", "results", "conclusion"]
+    roles = dict(zip(names, ["abstract", "introduction", "literature", "objectives", "methodology", "results", "conclusion"]))
+    sections = [{"name": n, "text": "word " * 60} for n in names]
+    for k in range(12):
+        sections.append({"name": f"part {k}", "text": "word " * 60})
+        roles[f"part {k}"] = "methodology"
+    monkeypatch.setenv("SCORING_PROFILES", "proof_v1")
+    compared = {i for pair in pairing.rule_pairs(sections, roles) for i in pair}
+    assert {0, 1, 2, 3} <= compared
+    assert (2, 6) in pairing.rule_pairs(sections, roles)   # the literature against the conclusion
+
+
+def test_a_conflict_quoted_from_both_sides_counts_outside_the_pairing_list(monkeypatch):
+    from services import proof_gate, v7_scan
+    monkeypatch.setenv("SCORING_PROFILES", "applicability_v1,proof_v1")
+    sections = [{"name": "related literature", "text": "The score is computed with an embedding method."},
+                {"name": "network design", "text": "A custom PyTorch model computes the score."}]
+    item = {"section": "network design", "quote": sections[1]["text"], "what": "Two methods", "why": "They differ."}
+    pair = {"section_a": "related literature", "section_b": "network design", "severity": "Moderate", "failed_dimension": "methodology_fit",
+            "roles": {"section_a": "literature", "section_b": "methodology"},
+            "explanation": {"highlighted_inconsistencies": [item], "recommendations": [], "also_failed": {},
+                            "reference_list": [{"section": "related literature", "sentence": sections[0]["text"]}]}}
+    held = proof_gate.apply([pair], sections, {"related literature": "literature", "network design": "methodology"})
+    assert pair["severity"] == "Moderate" and held["proof"] and not held["to_check"]
+    assert v7_scan._check(pair, "methodology_fit")[3] == "Moderate"

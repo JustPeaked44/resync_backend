@@ -283,6 +283,10 @@ PROFILE_CHECK_RULES = {
         "contradiction": ("An inconsistency was quoted in this category; it takes points off the area by grade (Critical or Moderate 5, "
                           "Minor 1; the weights of Freitag et al. 2021 for translation quality, adapted to manuscripts)."),
     },
+    "proof_v1": {
+        "not_selected": ("Not reviewed (profile proof_v1): this pair was not among the pairs sent for AI review. It is not counted, so "
+                         "it is neither a pass nor a failure."),
+    },
     "applicability_v1": {
         "not_applicable_for_pair": ("Not applicable (profile applicability_v1): for this pair of sections the part does not apply (design choice, "
                                     "pending expert validation). It is not counted, so it is neither a pass nor a failure."),
@@ -373,9 +377,19 @@ def _profile_numbers_matched(pair):
                 and not pair.get("found_by_full_check") and not _quoted_in(pair, "numeric_consistency"))
 
 
+def _proven_charge(pair, key):
+    """Profile proof_v1: this pair holds a shown problem in this category, so no pairing list may drop its cost."""
+    from services import scoring_profiles
+    if not scoring_profiles.enabled("proof_v1") or pair.get("severity") not in GRADED:
+        return False
+    return pair.get("failed_dimension") == key or key in ((pair.get("explanation") or {}).get("also_failed") or {})
+
+
 def _check(pair, key):
     """(status, rule, credit, severity charged) for one pair judged for one category."""
-    if _profile_not_applicable(pair, key):
+    if pair.get("not_selected") and pair.get("severity") is None and not _profile_not_applicable(pair, key):
+        return "insufficient_evidence", "not_selected", None, None   # left out by the review limit, not an AI failure
+    if _profile_not_applicable(pair, key) and not _proven_charge(pair, key):
         return "not_applicable", "not_applicable_for_pair", None, None
     if key == "numeric_consistency" and _profile_numbers_unverified(pair):
         return "insufficient_evidence", "unverified_numbers", None, None
@@ -447,7 +461,7 @@ def manuscript_score(pairs, transitions=None):
     for key, name in DIMENSION_NAMES.items():
         groups = {}
         for p in scored:
-            if scoring_profiles.enabled("evidence_v1") and _provisional(p):   # held for review: neither passed nor failed
+            if scoring_profiles.enabled("evidence_v1") and _provisional(p) and not _proven_charge(p, key):   # held for review
                 status, rule, credit, charge = "not_applicable", "provisional_pair", None, None
             elif p.get("order") is not None and p.get("order") in duplicates:
                 status, rule, credit, charge = "same_issue", "same_issue", None, None
@@ -967,18 +981,120 @@ CRITICAL_BELOW = 0.40
 MODERATE_BELOW = 0.65     # Minor runs from here up to RECOMMENDATION_THRESHOLD
 BATCH_MAX = 10            # a group larger than this is split; 10 whole-section pairs keep a scan near its request budget
 MAX_FAR_SINGLES = 3       # extra one-pair reviews of the main far-apart pairs, at most this many per scan
+REVIEW_PAIR_LIMIT = 20    # profile proof_v1: pairs the AI reviews in one scan, lowest model rating first (owner decision 2026-12-11)
 
 
-def severity_batches(pairs):
+def limit_reviews(pairs, key_pairs=(), roles=None):
+    """Profile proof_v1: pairs the person added and the main far-apart pairs keep their places; the other places go to the rest in
+    the order given (rule_order). No model rating is used. The rest are marked not selected."""
+    keep = {id(p) for p in key_pairs} | {id(p) for p in pairs if p.get("user_included")}
+    ranked = sorted(pairs, key=lambda p: id(p) not in keep)   # stable: the given order is kept
+    if roles is not None:
+        ranked = _shared_out(ranked, keep, roles)
+    for pair in ranked[REVIEW_PAIR_LIMIT:]:
+        pair["not_selected"] = True
+    return ranked[:REVIEW_PAIR_LIMIT]
+
+
+def _shared_out(ranked, keep, roles):
+    """The review places are shared between the four categories: after the kept pairs, the category holding the fewest places gets
+    its lowest-rated pair next. Taking the lowest-rated pairs overall could leave a category with nothing evaluated."""
+    from services import applicability
+
+    def parts(p):
+        found = set(applicability.parts_for(roles.get(p["section_a"]), roles.get(p["section_b"])))
+        if not p.get("figures_in_sections", p.get("numeric_applicable", True)):
+            found.discard("numeric_consistency")
+        return found
+
+    chosen = [p for p in ranked if id(p) in keep]
+    waiting = [p for p in ranked if id(p) not in keep]
+    while waiting and len(chosen) < REVIEW_PAIR_LIMIT:
+        held = {part: sum(part in parts(p) for p in chosen) for part in applicability.PARTS}
+        open_parts = [part for part in applicability.PARTS if any(part in parts(p) for p in waiting)]
+        part = min(open_parts, key=held.get) if open_parts else None
+        pick = next((p for p in waiting if part is None or part in parts(p)), waiting[0])
+        chosen.append(pick)
+        waiting = [p for p in waiting if p is not pick]
+    return chosen + waiting
+
+
+_BACKING_ORDER = {"A": 0, "B": 1, "C": 2}   # a source names the link, supports it in part, or it is Resync's own rule
+
+
+def rule_order(pairs, sections, roles):
+    """Profile proof_v1: every pair that is on a category's list, in the order the rules ask for them: each kind of relationship
+    once before any kind repeats, the better-sourced first, then the sections headed by their role and the longest. A model
+    rating never decides which pairs are compared (the required sequence: pairs are established before anything is scored)."""
+    from services import applicability
+    roles = roles or {}
+
+    def kind(p):
+        return frozenset((roles.get(p["section_a"]), roles.get(p["section_b"])))
+
+    def key(p):
+        a, b = roles.get(p["section_a"]), roles.get(p["section_b"])
+        grades = [applicability.BACKING.get(part, {}).get(kind(p), (None, None))[0] for part in applicability.parts_for(a, b)]
+        named = sum((p[side] or "").strip().lower() == roles.get(p[side]) for side in ("section_a", "section_b"))
+        length = sum(len((sections[p[i]].get("text") or "").split()) for i in ("index_a", "index_b"))
+        return (min((_BACKING_ORDER[g] for g in grades if g), default=3), -named, -length, p["order"])
+
+    wanted = [p for p in pairs if p.get("user_included") or (p["scores"]["overall_coherence"] is not None   # None: too little text
+              and applicability.parts_for(roles.get(p["section_a"]), roles.get(p["section_b"])))]
+    seen, ranked = {}, []
+    for p in sorted(wanted, key=key):
+        seen[kind(p)] = seen.get(kind(p), 0) + 1
+        ranked.append(((seen[kind(p)], key(p)), p))
+    return [p for _, p in sorted(ranked, key=lambda item: item[0])]
+
+
+def rule_selection(flow, sections, roles):
+    """The pairs the AI reviews under profile proof_v1; the others are marked not selected."""
+    ordered = countable(rule_order(flow, sections, roles), roles)
+    key_pairs = main_far_pairs(flow, sections, roles) + support_pairs(flow, sections, roles)
+    return limit_reviews(ordered, key_pairs, roles or {})
+
+
+# what a conclusion or a recommendation rests on: always reviewed under the limit (design choice, pending expert validation)
+CORE_SUPPORT = (("results", "conclusion"), ("results", "recommendations"), ("conclusion", "recommendations"))
+
+
+def support_pairs(pairs, sections, roles):
+    """For each CORE_SUPPORT relationship the paper has, one pair: sections headed exactly by their role come first (many headings,
+    such as a project summary, are read as a conclusion), then the longest sections."""
+    roles, found = roles or {}, []
+    for wanted in CORE_SUPPORT:
+        matches = [p for p in pairs if p["scores"]["overall_coherence"] is not None and
+                   {roles.get(p["section_a"]), roles.get(p["section_b"])} == set(wanted)]
+        if matches:
+            found.append(max(matches, key=lambda p: (
+                sum((p[side] or "").strip().lower() == roles.get(p[side]) for side in ("section_a", "section_b")),
+                len(sections[p["index_a"]]["text"]) + len(sections[p["index_b"]]["text"]))))
+    return found
+
+
+def countable(pairs, roles):
+    """Leaves out the pairs whose result is held whatever the AI says (profile evidence_v1, provisional pairings), so they do not
+    take places under the review limit. A pair the person added stays."""
+    from services import evidence, scoring_profiles
+    if not scoring_profiles.enabled("evidence_v1"):
+        return pairs
+    roles = roles or {}
+    return [p for p in pairs if p.get("user_included")
+            or not evidence.is_provisional(roles.get(p["section_a"]), roles.get(p["section_b"]))]
+
+
+def severity_batches(pairs, size=None):
     """[(tier, pairs)] for the pairs to review: Critical (< 0.40), Moderate (0.40 to 0.65) and Minor (0.65 to 0.85), weakest
     first. One Gemini call per group, or per BATCH_MAX pairs when a group is large."""
     tiers = (("Critical", lambda o: o < CRITICAL_BELOW), ("Moderate", lambda o: CRITICAL_BELOW <= o < MODERATE_BELOW),
              ("Minor", lambda o: o >= MODERATE_BELOW))
+    size = size or BATCH_MAX
     batches = []
     for name, belongs in tiers:
         group = sorted((p for p in pairs if belongs(p["scores"]["overall_coherence"])),
                        key=lambda p: (pair_importance(p), p["scores"]["overall_coherence"]))
-        batches.extend((name, group[start:start + BATCH_MAX]) for start in range(0, len(group), BATCH_MAX))
+        batches.extend((name, group[start:start + size]) for start in range(0, len(group), size))
     return batches
 
 
@@ -1565,6 +1681,68 @@ def apply_nonsignificant_claim_conflicts(flow, sections):
             count += 1
 
 
+_MIN_VERSION_RE = re.compile(r"\b(Android|iOS|Windows)(?:\s+OS)?,?(?:\s+version)?\s*(\d+(?:\.\d+)?)(?:\s*\([^)]*\))?"
+                             r"(?:\s*\+|\s+(?:or|and)\s+(?:later|higher|newer|above))", re.IGNORECASE)
+_OTHERS_WORK_RE = re.compile(r"literature|related|theoretical|review|stud(?:y|ies) background", re.IGNORECASE)   # other people's systems
+VERSION_SEVERITY = "Moderate"   # design choice, pending expert validation
+
+
+def minimum_versions(sections, roles=None):
+    """{platform: {version: (section index, sentence)}}: where the study states the lowest version it runs on. Only wording that
+    says "minimum" ("or later", "and above", "9+") counts; table rows, other people's work and "recommended" do not."""
+    found = {}
+    for index, section in enumerate(sections):
+        if _OTHERS_WORK_RE.search(f'{section["name"]} {(roles or {}).get(section["name"]) or ""}'):
+            continue
+        for line in (section.get("text") or "").splitlines():
+            if " | " in line:
+                continue
+            for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z])", line.strip()):
+                if "recommended" in sentence.lower():
+                    continue
+                for match in _MIN_VERSION_RE.finditer(sentence):
+                    platform = {"android": "Android", "ios": "iOS", "windows": "Windows"}[match.group(1).lower()]
+                    found.setdefault(platform, {}).setdefault(float(match.group(2)), (index, sentence.strip()))
+    return found
+
+
+def apply_version_conflicts(flow, sections, roles=None):
+    """One quoted finding in Numbers & data for each platform whose lowest version is stated differently (profile proof_v1).
+    A fixed rule, so it is the same on every scan: the AI found this on one run and lost it on the next (audit of 2026-12-11)."""
+    from services.full_check import _ensure_pair
+    for platform, versions in minimum_versions(sections, roles).items():
+        if len(versions) < 2:
+            continue
+        ordered = sorted(versions.items())
+        first = ordered[0][1]
+        second = next((place for _, place in ordered[1:] if place[0] != first[0]), ordered[1][1])
+        if first[1] == second[1]:
+            continue   # one sentence naming both is a range or a comparison, not a clash
+        sides = sorted((first, second), key=lambda place: place[0])
+        pair = (_ensure_pair(flow, sections, sides[0][0], sides[1][0]) if sides[0][0] != sides[1][0]
+                else _pair_with(flow, sides[0][0]))
+        if pair is None:
+            continue
+        explanation = pair["explanation"] or _empty_explanation()
+        listed = ", ".join(f'{value:g} in "{sections[place[0]]["name"]}"' for value, place in ordered)
+        why = f"The paper gives different minimum {platform} versions: {listed}. They cannot all be the minimum."
+        what = f"Different minimum {platform} versions"
+        for index, quote in sides:
+            explanation["highlighted_inconsistencies"].append({
+                "section": sections[index]["name"], "quote": quote, "what": what, "why": why, "source": "version check",
+                **({"within": True} if sides[0][0] == sides[1][0] else {})})
+        explanation["reference_list"].append({"section": sections[sides[0][0]]["name"], "sentence": sides[0][1]})
+        fix = f"Check which minimum {platform} version is correct and write that one in every place."
+        explanation["recommendations"].append({
+            "section": sections[sides[1][0]]["name"], "original_sentence": sides[1][1], "kind": "note", "recommended_revision": fix,
+            "action": fix, "issue": why, "category": "numeric",
+            "source": "Version check: minimum versions stated in the paper do not match (fixed rule)"})
+        explanation.setdefault("version_quotes", []).extend(place[1] for _, place in ordered)
+        charge_dimension(explanation, "numeric_consistency", VERSION_SEVERITY)
+        pair["numeric_applicable"] = True
+        pair["explanation"] = explanation
+
+
 def apply_significance_conflicts(flow, sections):
     """Adds a quoted Moderate finding in Numbers & data for each result called significant with a p-value above 0.05."""
     for index, section in enumerate(sections):
@@ -1759,7 +1937,10 @@ async def apply_subject_check(flow, sections):
             continue
         fit = {"section_a": fits_paper(pair["index_a"], sections), "section_b": fits_paper(pair["index_b"], sections)}
         judged = [value for value in fit.values() if value is not None]
-        off_topic = bool(judged) and min(judged) < OFF_TOPIC_BELOW
+        # With proof_v1 shared words do not overrule: parts copied from one other study share words with each other, so the two
+        # AI answers decide. The overlap is still recorded.
+        from services import scoring_profiles
+        off_topic = scoring_profiles.enabled("proof_v1") or (bool(judged) and min(judged) < OFF_TOPIC_BELOW)
         pair["subject_check"] = {"first_ai": "different", "topic_overlap": fit, "off_topic_below": OFF_TOPIC_BELOW,
                                  "words_agree": off_topic, "second_ai": None, "accepted": False}
         if off_topic:
@@ -1878,7 +2059,10 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
                 first["severity"] = lower[first["severity"]]
                 first["rechecked"] = "lowered: the second review did not find it"
 
-    to_explain = select_pairs_to_explain(flow, sections, roles)
+    from services import scoring_profiles
+    strict = scoring_profiles.enabled("proof_v1")   # candidate profile, OFF by default: pairs chosen by rule, small batches, no fallbacks
+    batch_size = REBATCH_SIZE if strict else BATCH_MAX
+    to_explain = rule_selection(flow, sections, roles) if strict else select_pairs_to_explain(flow, sections, roles)
     # A pair whose text the AI has already judged keeps that verdict, so the same paper always gets the same score, and the
     # AI is only asked about pairs it has not seen (see verdict_cache).
     keys = {pair["order"]: pair_cache_key(pair["section_a"], sections[pair["index_a"]]["text"], pair["section_b"],
@@ -1889,13 +2073,13 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
         if valid_cached_explanation(cached, (pair["section_a"], pair["section_b"])):
             pair["explanation"] = cached
     to_review = [pair for pair in to_explain if pair["explanation"] is None]
-    batches = severity_batches(to_review)
+    batches = severity_batches(to_review, batch_size)
     gemini.expect_calls(len(batches) + 1)  # one call per severity group plus the summary, so scan polls can say when the AI is busy
     try:
         await asyncio.gather(*(review_batch(group) for _, group in batches), return_exceptions=True)  # one bad batch never cancels the rest
         # Pairs a batch left out (or whose batch failed) get a review of their own, so nothing is skipped silently.
-        missing = [pair for pair in to_explain if pair["explanation"] is None]   # required reviews are never cut by the request budget
-        from services import scoring_profiles
+        # With proof_v1 a batch that failed or timed out is not retried pair by pair: those pairs are reported as not verified.
+        missing = [] if strict else [pair for pair in to_explain if pair["explanation"] is None]   # required reviews are never cut by the request budget
         if scoring_profiles.enabled("evidence_v1") and len(missing) > REBATCH_SIZE and not gemini.quota_blocked():   # smaller batches first: one request per pair is the last resort
             groups = [missing[start:start + REBATCH_SIZE] for start in range(0, len(missing), REBATCH_SIZE)]
             gemini.expect_calls(len(groups))
@@ -1907,7 +2091,7 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
         # The main far-apart pairs get a review of their own whatever the batch said, so a contradiction is not lost in a group.
         singles = [pair for pair in main_far_pairs(flow, sections, roles) if pair in to_review
                    and (pair["explanation"] or {}).get("severity") in (None, "None")][:MAX_FAR_SINGLES]
-        if singles and gemini.budget_left() > len(singles) + 4:   # an extra review, so it waits for the budget the required ones need
+        if singles and not strict and gemini.budget_left() > len(singles) + 4:   # an extra review, so it waits for the budget the required ones need
             gemini.expect_calls(len(singles))
             await asyncio.gather(*(explain(pair) for pair in singles), return_exceptions=True)
         # Gemini fails more under load (429/503), so pairs it could not judge get one calmer, one-at-a-time second pass.
@@ -1919,7 +2103,7 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
         flagged = [pair for pair in to_review if pair["explanation"] and pair["explanation"]["severity"] in ("Critical", "Moderate", "Minor")]
         if flagged and gemini.budget_left() >= 2:
             ordered = sorted(flagged, key=lambda p: p["scores"]["overall_coherence"])   # weakest first, in as few calls as BATCH_MAX allows
-            rechecks = [("Recheck", ordered[start:start + BATCH_MAX]) for start in range(0, len(ordered), BATCH_MAX)]
+            rechecks = [("Recheck", ordered[start:start + batch_size]) for start in range(0, len(ordered), batch_size)]
             gemini.expect_calls(len(rechecks))
             await asyncio.gather(*(second_opinion(group) for _, group in rechecks), return_exceptions=True)
         # Remember what was just decided, linking sentences included, for the next scan of the same text.
@@ -1939,6 +2123,8 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
         apply_significance_conflicts(flow, sections)      # "significantly correlated ... (p = 0.088)": inside one section
         apply_nonsignificant_claim_conflicts(flow, sections)   # "(p = 0.448), suggesting ... a small inverse link"
         from services import scoring_profiles
+        if scoring_profiles.enabled("proof_v1"):   # candidate profile, OFF by default
+            apply_version_conflicts(flow, sections, roles)
         if scoring_profiles.enabled("numbers_v2"):   # candidate profile, OFF by default
             from services import numbers_v2
             numbers_v2.apply_numbers_v2(flow, sections, roles)
@@ -1979,6 +2165,10 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
             # The AI review is the judge: its grade stands (strict rules: only a contradiction it can quote is an issue).
             pair["severity"] = explanation["severity"] if explanation else ("None" if overall >= RECOMMENDATION_THRESHOLD else None)
             pair["failed_dimension"] = explanation["failed_dimension"] if explanation else ("none" if overall >= RECOMMENDATION_THRESHOLD else None)
+            if strict and not explanation:   # nobody reviewed it: not a pass, whatever the model's rating
+                pair["severity"] = pair["failed_dimension"] = None
+                if all(pair is not chosen for chosen in to_explain):
+                    pair["not_selected"] = True
             if pair["failed_dimension"] == "numeric_consistency":   # the quoted lines hold figures (v7_explain), so the area applies
                 pair["numeric_applicable"] = True
         held = None
@@ -1987,7 +2177,7 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
             held = proof_gate.apply(flow, sections, roles or {})
         findings, recommendations = flatten_explanations(flow, sections)
         scored = [p for p in flow if p["pair_score"] is not None and not p.get("found_by_full_check")]   # model-rated pairs only
-        unreviewed = sum(1 for p in flow if p["scores"]["overall_coherence"] is not None and p["severity"] is None)
+        unreviewed = sum(1 for p in flow if p["scores"]["overall_coherence"] is not None and p["severity"] is None and not p.get("not_selected"))
         # Why a report has the recommendations it has: how the AI graded the pairs, and how many pieces of advice it offered against how
         # many were kept. A report with none then says whether the AI found nothing, found only small things, or offered advice that
         # was dropped because its sentence is not in the section.
@@ -1997,7 +2187,8 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
                       if (p.get("advice_filtered") or p["severity"]) in SERIOUS)
         log.info("Scan %s pair review: %s; AI advice offered for serious pairs %d, kept %d",
                  str(gemini.scan_context.get())[:8], ", ".join(f"{name} {count}" for name, count in sorted(grades.items())), offered, len(recommendations))
-        if unreviewed and (gemini.quota_reached() or gemini.rate_limited()):   # mandatory: a scan the AI limit cut short stops here
+        answered = any(p["explanation"] for p in to_explain)   # with proof_v1 a partly reviewed scan is still reported
+        if unreviewed and (gemini.quota_reached() or gemini.rate_limited()) and not (strict and answered):   # mandatory: a scan the AI limit cut short stops here
             raise gemini.AIQuotaReached()
         # Tell the report why pairs are missing, so "no recommendations" is never mistaken for "nothing wrong".
         review_status = {"status": "complete" if not unreviewed else "partial", "unreviewed": unreviewed}
@@ -2009,6 +2200,12 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
         unverified = [{"pair_order": p["order"], "section_a": p["section_a"], "section_b": p["section_b"], **item}
                       for p in flow for item in ((p["explanation"] or {}).get("unverified") or [])]
         review_status["unverified"] = len(unverified)
+        if strict:
+            review_status["not_selected"] = sum(bool(p.get("not_selected")) for p in flow)
+            review_status["rejected_quotes"] = [{"pair_order": p["order"], "section_a": p["section_a"], "section_b": p["section_b"], **item}
+                                                for p in flow for item in ((p["explanation"] or {}).get("rejected_quotes") or [])][:50]
+            for item in review_status["rejected_quotes"]:
+                log.info("Rejected quote (%s) in %s: %.300s", item["kind"], item["section"], item["quote"])
         from services import scoring_profiles
         if scoring_profiles.enabled("evidence_v1"):   # candidate profile, OFF by default: say what was reused or never answered
             review_status.update(reused_pair_answers=len(to_explain) - len(to_review), objective_check=objective_status,
@@ -2017,6 +2214,11 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
             review_status["area_review"] = area_review
         if held is not None:
             review_status.update(held)
+        if strict and area_review is not None:
+            from services import coverage
+            disputed = [(part, c) for part, area in area_review.items() for c in area.pop("disputed", [])]
+            if disputed:
+                review_status["to_check"] = (review_status.get("to_check") or []) + coverage.disputed_to_check(disputed, flow, sections)
         if revision_outcome is not None:
             review_status["revision"] = revision_outcome
         if unreviewed and gemini.rate_limited():
@@ -2135,6 +2337,30 @@ def quoted_only_in_table(sentence, text):
     return in_table and not any(wanted in line for line in lines if " | " not in line)
 
 
+AIM_ROLES = ("objectives",)                                          # the research problem and objectives
+ANSWER_ROLES = ("conclusion", "results", "discussion", "literature")  # the parts that answer to them
+
+
+def _off_the_aim(item, pair, names, explanation, sections):
+    """Profile proof_v1: advice to change the research problem so that it matches a later part is moved to the later part."""
+    roles = pair.get("roles") or {}
+    side = {names[0]: roles.get("section_a"), names[1]: roles.get("section_b")}
+    other = names[1] if item.get("section") == names[0] else names[0]
+    if item.get("kind") == "add" or side.get(item.get("section")) not in AIM_ROLES or side.get(other) not in ANSWER_ROLES:
+        return item
+    quote = next((r["sentence"] for r in explanation.get("reference_list") or [] if r.get("section") == other), None)
+    quote = quote or next((i["quote"] for i in explanation["highlighted_inconsistencies"] if i.get("section") == other and i.get("quote")), None)
+    if not quote and sections:
+        from services.objective_check import _add_after
+        quote = _add_after(sections[(pair["index_a"], pair["index_b"])[names.index(other)]]["text"], set())
+    if not quote:
+        return item
+    aim = item.get("original_sentence") or ""
+    fix = f'Fix "{other}" so that it answers the research problem: "{" ".join(aim.split())}" Keep the research problem as it is.'
+    return dict(item, section=other, original_sentence=quote, evidence_sentence=aim, kind="note", recommended_revision=fix, action=fix,
+                source=item.get("source"))
+
+
 def flatten_explanations(flow, sections=None):
     from services.v7_explain import recommendation_category
 
@@ -2221,6 +2447,24 @@ def flatten_explanations(flow, sections=None):
         if len(sides) > 1:
             keep = names[1] if names[1] in sides else advice[0]["section"]
             advice = [item for item in advice if item["section"] == keep]
+        from services import scoring_profiles
+        if not advice and pair.get("severity") in GRADED and scoring_profiles.enabled("proof_v1"):
+            # Strict scoring: a shown problem is not forgiven because the AI wrote no advice for it. The card comes from the finding
+            # itself, so the points are still lost (a Critical mismatch scored 100 on 2026-12-11).
+            from services.v7_explain import SHORT_CATEGORY
+            for inc in explanation["highlighted_inconsistencies"]:
+                if inc.get("section") not in names or not inc.get("quote"):
+                    continue
+                other = names[1] if inc["section"] == names[0] else names[0]
+                fix = f'Revise this passage so that "{inc["section"]}" agrees with "{other}".'
+                card = {"section": inc["section"], "original_sentence": inc["quote"], "kind": "note", "recommended_revision": fix,
+                        "action": fix, "issue": inc.get("why") or inc.get("what") or "",
+                        "category": SHORT_CATEGORY.get(pair.get("failed_dimension"), fallback_category)}
+                if in_section(card) and not in_table_only(card) and not under_supporting(card):
+                    advice = [card]
+                    break
+        if scoring_profiles.enabled("proof_v1"):
+            advice = [_off_the_aim(item, pair, names, explanation, sections) for item in advice]
         why = {inc["section"]: inc.get("why") or inc.get("what") or "" for inc in explanation["highlighted_inconsistencies"] if inc.get("section")}
         what = {inc["section"]: inc.get("what") or "" for inc in explanation["highlighted_inconsistencies"] if inc.get("section")}
         # The other side of the problem: the sentence quoted from the section that is NOT being changed.
@@ -2250,9 +2494,13 @@ def flatten_explanations(flow, sections=None):
                           f'sentence of "{item["section"]}".')
             else:
                 passages = [{"role": "to_change", "section": item["section"], "text": item["original_sentence"]}]
-                if evidence.get(other):
-                    passages.append({"role": "evidence", "section": other, "text": evidence[other]})
+                said = item.get("evidence_sentence") or evidence.get(other)   # a card may name its own other side
+                if said:
+                    passages.append({"role": "evidence", "section": other, "text": said})
                 action = (item.get("action") if note else None) or f'Replace the highlighted sentence in "{item["section"]}" with the suggested revision.'
+                if not note and category == "numeric" and pair.get("found_by_full_check") and scoring_profiles.enabled("proof_v1"):
+                    action = (f'First check which value is correct. If the one in "{other}" is right, replace the highlighted sentence '
+                              f'with the suggested revision; if not, correct "{other}" instead.')   # the paper cannot say which is right
             recommendations.append({"recommendation_id": str(uuid.uuid4()),
                                     "id": f"r-{pair['order']}-{number}",
                                     "section_a": names[0], "section_b": names[1], "pair_order": pair["order"],

@@ -126,6 +126,7 @@ async def _review_area(part, sections, roles) -> Dict[str, Any]:
         doubted = [c for c in found if c["verdict"] == "conflict"
                    and not evidence.different_counts(c["quote_a"], c["quote_b"])]
         kept = [c for c in found if c["verdict"] != "conflict"]
+        disputed = []
         if doubted:
             items = "\n".join(f'{n}. In "{sections[c["index_a"]]["name"]}": {c["quote_a"]}\n   In "{sections[c["index_b"]]["name"]}": '
                               f'{c["quote_b"]}\n   First reviewer: {c.get("why")}' for n, c in enumerate(doubted, 1))
@@ -134,7 +135,8 @@ async def _review_area(part, sections, roles) -> Dict[str, Any]:
                 return {"status": "failed", "comparisons": kept}
             genuine = {row.get("number") for row in answer.get("items") or [] if isinstance(row, dict) and row.get("genuine") is True}
             kept += [c for n, c in enumerate(doubted, 1) if n in genuine]
-    return {"status": "ran", "comparisons": kept}
+            disputed = [c for n, c in enumerate(doubted, 1) if n not in genuine]
+    return {"status": "ran", "comparisons": kept, **({"disputed": disputed} if disputed else {})}
 
 
 def _shown(flow, sections) -> List[str]:
@@ -144,6 +146,7 @@ def _shown(flow, sections) -> List[str]:
     quotes = []
     for pair in flow:
         explanation = pair.get("explanation") or {}
+        quotes += [_squash(q) for q in explanation.get("version_quotes") or []]
         items = explanation.get("highlighted_inconsistencies") or []
         if strict:
             quotes += [_squash(i.get("quote")) for i in items if proof_gate.proof_of(i, explanation, texts)[0]]
@@ -151,6 +154,22 @@ def _shown(flow, sections) -> List[str]:
         quotes += [_squash(i.get("quote")) for i in items]
         quotes += [_squash(r.get("original_sentence")) for r in explanation.get("recommendations") or []]
     return [q for q in quotes if q]
+
+
+def disputed_to_check(disputed, flow, sections):
+    """Conflicts the first reading reported and the second would not confirm (profile proof_v1). They take no points, but are
+    listed for the author instead of vanishing: a real Android version conflict disappeared this way (audit of 2026-12-11)."""
+    shown, out = _shown(flow, sections), []
+    for part, found in disputed:
+        quotes = (found["quote_a"], found["quote_b"])
+        if any(q in old or old in q for q in quotes for old in shown):   # already charged, or already listed
+            continue
+        shown += quotes
+        a, b = sections[found["index_a"]]["name"], sections[found["index_b"]]["name"]
+        out.append({"part": part, "section_a": a, "section_b": b, "section": None, "quote": None,
+                    "what": f'{a}: "{quotes[0]}" against {b}: "{quotes[1]}"',
+                    "reason": "One AI reading called this a conflict and a second did not confirm it. Check it yourself."})
+    return out
 
 
 def _charge(flow, sections, part, found):
@@ -197,6 +216,8 @@ async def review(flow, sections, roles) -> Dict[str, Any]:
                                          "section_a": sections[c["index_a"]]["name"], "quote_a": c["quote_a"],
                                          "section_b": sections[c["index_b"]]["name"], "quote_b": c["quote_b"]}
                                         for c in result["comparisons"]]}
+        if result.get("disputed"):
+            report[part]["disputed"] = result["disputed"]
     if added:
         flow.sort(key=lambda p: (p["index_a"], p["index_b"]))
         for position, pair in enumerate(flow, 1):
@@ -275,6 +296,45 @@ def finalize(breakdown, flow, review_status):
     return breakdown, (v7_scan.overall_from(counted) if counted else None)
 
 
+def _agreements(area, part, flow):
+    """The area review's agreeing comparisons that are one of this part's pairings: both quoted, and on the part's list."""
+    from services import applicability
+    roles = {}
+    for pair in flow:
+        for side, role in zip((pair.get("section_a"), pair.get("section_b")), applicability.pair_roles(pair)):
+            roles.setdefault(side, role)
+    return [c for c in area.get("comparisons") or [] if c.get("verdict") == "agree"
+            and part in applicability.parts_for(roles.get(c.get("section_a")), roles.get(c.get("section_b")))]
+
+
+def _ledger(part, name, flow, agreements):
+    """Every pairing behind one area: why it is compared, what happened to it and what it cost (profile proof_v1)."""
+    from services import applicability
+    rows = []
+    for pair in flow:
+        check = ((pair.get("score_trace") or {}).get("checks") or {}).get(name)
+        if not check:
+            continue
+        why = applicability.parts_for(*applicability.pair_roles(pair)).get(part)
+        charged = check.get("rule") == "contradiction"
+        if why is None and not charged:
+            continue   # not one of this area's pairings
+        result = (check.get("severity") if charged else
+                  "aligned" if check.get("credit") is not None else check.get("rule"))
+        row = {"order": pair.get("order"), "section_a": pair.get("section_a"), "section_b": pair.get("section_b"),
+               "why": why or "Added because a problem is quoted from these sections.", "result": result,
+               "counted": bool(check.get("counted")), "points_lost": check.get("category_points_lost") or 0}
+        if pair.get("within_section"):
+            row["within"] = pair["within_section"]
+        if check.get("represented_by"):
+            row["represented_by"] = check["represented_by"]
+        rows.append(row)
+    rows += [{"order": None, "section_a": c["section_a"], "section_b": c["section_b"], "why": c.get("what") or "",
+              "result": "aligned", "counted": False, "points_lost": 0, "source": "area review comparison",
+              "quote_a": c.get("quote_a"), "quote_b": c.get("quote_b")} for c in agreements]
+    return rows
+
+
 def _finalize_verified(breakdown, flow, status):
     """Profile proof_v1: an area has a number only when it was verified. No model estimate is ever shown as a score."""
     from services import applicability, v7_scan
@@ -283,36 +343,57 @@ def _finalize_verified(breakdown, flow, status):
     for part, name in NAMES.items():
         entry = breakdown[name]
         area = areas.get(part) or {"status": "failed"}
-        eligible = [p for p in flow if p["scores"].get("overall_coherence") is not None
-                    and part in applicability.parts_for(*applicability.pair_roles(p))]
+        listed = [p for p in flow if p["scores"].get("overall_coherence") is not None
+                  and part in applicability.parts_for(*applicability.pair_roles(p))]
+        # pairs left out by the review limit are said, not counted as an unfinished review
+        eligible = [p for p in listed if not p.get("not_selected") or p.get("severity") is not None]
+        skipped = len(listed) - len(eligible)
         done = sum(p.get("severity") is not None for p in eligible)
         failed = area["status"] == "failed" or (part == "objectives_alignment" and status.get("objective_check") == "failed")
-        proof = area.get("agree", 0)
+        agreements = _agreements(area, part, flow)
+        proof = len(agreements)
+        rows = _ledger(part, name, flow, agreements)
+        evaluated = sum(row["counted"] and row["result"] == "aligned" for row in rows)   # reviewed pairings that count
         held = sum(item.get("part") == part for item in status.get("to_check") or [])
         if entry.get("deductions"):
             state, note = "inconsistency", "A confirmed problem lowered this score."
             if failed or done < len(eligible):
                 note += " Part of the review did not finish, so there may be more."
-        elif eligible and done < len(eligible) and done:
+        elif eligible and 0 < done < len(eligible) and not evaluated:
             state, note = "partial", f"Partially checked: {done} of {len(eligible)} pairings."
-        elif failed or (eligible and not done):
+        elif not proof and not evaluated and (failed or done < len(eligible)):
             state, note = "incomplete", "Not verified: the scan did not finish this area. Scan again."
-        elif not eligible:
-            state, note = "insufficient", "Not verified: the scanned sections have no pairing to compare."
-        elif not proof:
-            state, note = "insufficient", "Not verified: nothing could be quoted from both sides."
-        else:
+        elif not eligible and not proof:
+            state, note = "insufficient", ("Not verified: its pairings were not among the pairs reviewed." if skipped
+                                           else "Not applicable: the scanned sections have no pairing to compare.")
+        elif not proof and not evaluated:
+            state, note = "insufficient", "Not verified: no pairing of this area was evaluated."
+        else:   # graded from this area's own evaluated pairings; a failed extra check does not take the grade away
             state = "checked"
-            note = f"No problem found. {proof} {'comparison' if proof == 1 else 'comparisons'} quoted from the paper agree."
+            found = f"No {'confirmed ' if held else ''}problem{'' if held else ' found'}"
+            if evaluated:
+                note = f"{found} in {evaluated} evaluated {'pairing' if evaluated == 1 else 'pairings'}."
+            else:
+                note = f"{found}. {proof} {'comparison' if proof == 1 else 'comparisons'} quoted from the paper agree."
             entry["score"] = 100.0
+            if done < len(eligible):
+                note += f" {len(eligible) - done} chosen {'pairing' if len(eligible) - done == 1 else 'pairings'} did not finish."
+            elif failed:
+                note += " An extra check did not finish, so there may be more."
         if state in ("inconsistency", "checked") and entry["score"] != "N/A":
             counted.append(entry["score"])
             entry.pop("na_reason", None)
         else:
             entry["score"], entry["na_reason"] = "N/A", note
+        if skipped and eligible:
+            note += f" {skipped} more {'pairing was' if skipped == 1 else 'pairings were'} not reviewed."
         if held:
             note += f" {held} to check, no points taken."
-        entry["coverage"] = {"state": state, "confidence": "checked" if state in ("inconsistency", "checked") else "not_verified",
+        confidence = "not_verified" if state not in ("inconsistency", "checked") else (
+            "limited" if state == "checked" and (failed or done < len(eligible)) else "checked")
+        entry["coverage"] = {"state": state, "confidence": confidence,
                              "agreements": proof, "conflicts": area.get("conflict", 0), "eligible": len(eligible), "evaluated": done,
-                             "note": note, "verified_only": True}
+                             "note": note, "verified_only": True,
+                             **({"applicable": False} if note.startswith("Not applicable") else {}),
+                             "pairings": rows}
     return breakdown, (v7_scan.overall_from(counted) if counted else None)
