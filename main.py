@@ -10,7 +10,7 @@ from copy import deepcopy
 from html import unescape
 from collections import defaultdict, deque
 import math
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Annotated, Any, Dict, List, Literal, Optional
 from fastapi import Depends, FastAPI, HTTPException, Query, Body, status, Header, File, UploadFile, Form, Request
 from fastapi.responses import JSONResponse
@@ -2050,8 +2050,8 @@ async def submit_issue_feedback(
 # ---------------------------------------------------------------------------
 # Credits Endpoints — pay-per-scan ledger
 #
-# A purchase records a request and its proof; credits are added only by an administrator's approval
-# (services/payments.py, migrations/019_payment_verification.sql).
+# A purchase records its proof and adds its credits at once; an administrator reviews it afterwards
+# (services/payments.py, migrations/019_payment_verification.sql and 020_instant_credits.sql).
 # ---------------------------------------------------------------------------
 
 class DeviceRegistration(BaseModel):
@@ -2120,8 +2120,8 @@ async def get_credit_balance(
 @app.post("/api/credits/confirm", tags=["Credits"], include_in_schema=False)
 @app.post("/api/credits/proof", tags=["Credits"], include_in_schema=False)
 async def retired_instant_credit_routes():
-    """These credited a wallet without anyone checking a payment. Purchases now go through /api/credits/purchase and wait
-    for an administrator (migrations/019_payment_verification.sql)."""
+    """These credited a wallet without anyone checking a payment. Purchases now go through /api/credits/purchase, which adds
+    the credits at once (migrations/020_instant_credits.sql)."""
     raise HTTPException(status_code=status.HTTP_410_GONE,
                         detail="This way of buying credits was removed. Update the app and buy credits again.")
 
@@ -2572,13 +2572,14 @@ class PurchaseResponse(BaseModel):
     checkout_reference: str
     amount: float
     credit_amount: int
-    balance: int          # unchanged: credits are added only when an administrator approves the payment
+    balance: int          # includes the credits of this purchase: they are added at once
     method: str
-    status: str
+    status: str           # "approved": the credits are in the balance; the administrator reviews it afterwards
+    review_state: str     # "unreviewed" until an administrator confirms or rejects it
 
 
 class RejectRequest(BaseModel):
-    reason: str = Field(..., min_length=3, max_length=300)
+    reason: str = Field(..., min_length=3, max_length=500)
 
 
 @app.exception_handler(PaymentError)
@@ -2610,9 +2611,9 @@ def _proof_response(data: bytes, content_type: str):
 @app.post(
     "/api/credits/purchase",
     response_model=PurchaseResponse,
-    summary="Buy credits (waits for verification)",
-    description=("Records a payment request with its proof. The price is set by the server. No credit is added until an "
-                 "administrator approves the request."),
+    summary="Buy credits (added at once; an administrator reviews it afterwards)",
+    description=("Records the purchase with its proof and adds its credits in the same step. The price is set by the server. "
+                 "An administrator reviews the purchase afterwards; a purchase they reject takes back its unused credits."),
     tags=["Credits"],
 )
 async def purchase_credits(
@@ -2641,25 +2642,40 @@ async def admin_me(authenticated_user_id: str = Depends(get_authenticated_user_i
     return {"is_admin": await payment_service.is_admin(authenticated_user_id)}
 
 
-@app.get("/api/admin/payments", summary="Payment requests to verify", tags=["Admin"])
-async def admin_payments(status_filter: str = Query("pending", alias="status", pattern="^(pending|approved|rejected|all)$"),
-                         admin_id: str = Depends(get_admin_user_id)):
-    return await payment_service.list_for_admin(status_filter)
+@app.get("/api/admin/overview", summary="Totals of all transactions, all time and today (Philippine day)", tags=["Admin"])
+async def admin_overview(admin_id: str = Depends(get_admin_user_id)):
+    return await payment_service.overview()
 
 
-@app.get("/api/admin/payments/{pymt_txn_id}/proof", summary="A request's proof of payment", tags=["Admin"])
+@app.get("/api/admin/payments", summary="All transactions, filtered and paged", tags=["Admin"])
+async def admin_payments(
+    status_filter: str = Query("all", alias="status", pattern="^(all|pending|approved|rejected|failed)$"),
+    review_state: Optional[str] = Query(None, pattern="^(unreviewed|confirmed|rejected|not_required)$"),
+    date_from: Optional[date] = Query(None, alias="from", description="Philippine date, inclusive: YYYY-MM-DD"),
+    date_to: Optional[date] = Query(None, alias="to", description="Philippine date, inclusive: YYYY-MM-DD"),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    admin_id: str = Depends(get_admin_user_id),
+):
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="'from' must not be after 'to'.")
+    return await payment_service.list_for_admin(status_filter, review_state, date_from, date_to, limit, offset)
+
+
+@app.get("/api/admin/payments/{pymt_txn_id}/proof", summary="A purchase's proof of payment", tags=["Admin"])
 async def admin_payment_proof(pymt_txn_id: str, admin_id: str = Depends(get_admin_user_id)):
     return _proof_response(*await payment_service.proof_file(admin_id, _payment_id(pymt_txn_id), admin=True))
 
 
-@app.post("/api/admin/payments/{pymt_txn_id}/approve", summary="Approve: add the credits once", tags=["Admin"])
-async def admin_approve(pymt_txn_id: str, admin_id: str = Depends(get_admin_user_id)):
-    return await payment_service.decide(admin_id, _payment_id(pymt_txn_id), approve=True)
+@app.post("/api/admin/payments/{pymt_txn_id}/confirm", summary="Confirm an unreviewed purchase (adds no credits)", tags=["Admin"])
+async def admin_confirm(pymt_txn_id: str, admin_id: str = Depends(get_admin_user_id)):
+    return await payment_service.confirm(admin_id, _payment_id(pymt_txn_id))
 
 
-@app.post("/api/admin/payments/{pymt_txn_id}/reject", summary="Reject with a reason", tags=["Admin"])
+@app.post("/api/admin/payments/{pymt_txn_id}/reject", summary="Reject an unreviewed purchase: take back its unused credits",
+          tags=["Admin"])
 async def admin_reject(pymt_txn_id: str, body: RejectRequest, admin_id: str = Depends(get_admin_user_id)):
-    return await payment_service.decide(admin_id, _payment_id(pymt_txn_id), approve=False, reason=body.reason.strip())
+    return await payment_service.reject(admin_id, _payment_id(pymt_txn_id), body.reason.strip())
 
 
 @app.get(

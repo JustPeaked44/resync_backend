@@ -1,9 +1,10 @@
-"""The payment routes end to end: the real FastAPI app, the real SQL of migration 019 on a local PostgreSQL, and a small stand-in for
-the Supabase client that connects as the server role (so the database's permissions apply). Skipped without pgserver."""
+"""The payment routes end to end: the real FastAPI app, the real SQL of migrations 019 and 020 on a local PostgreSQL, and a small
+stand-in for the Supabase client that connects as the server role (so the database's permissions apply). Skipped without pgserver."""
 import base64
 import datetime as dt
 import decimal
 import uuid
+from datetime import timedelta, timezone
 
 import pytest
 
@@ -16,6 +17,7 @@ from psycopg import sql
 
 import main
 from services import credits, payments
+import test_payment_review_db as review
 from test_payment_review_db import db, server  # noqa: F401  (fixtures)
 
 PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"receipt" * 8).decode()
@@ -158,40 +160,45 @@ def balance(app, user=None):
     return app.call("GET", "/api/credits/balance", user).json()["balance"]
 
 
-def test_pending_then_approved_adds_credits_once_and_shows_everywhere(app):
+def test_a_purchase_adds_its_credits_at_once_and_the_administrator_confirms_afterwards(app):
     response = buy(app)
     assert response.status_code == 200, response.text
     txn = response.json()["pymt_txn_id"]
-    assert response.json()["status"] == "pending" and response.json()["amount"] == 125 and balance(app) == 0
-    assert app.call("GET", "/api/credits/payments", app.db.student).json()["items"][0]["status"] == "pending"
-    queue = app.call("GET", "/api/admin/payments", app.db.admin).json()
-    assert queue["pending_count"] == 1 and queue["items"][0]["user_email"] == f"{app.db.student}@x.test"
-    assert queue["items"][0]["reference_number"] == "REF-1001" and "pymt_txn_proof_file_path" not in queue["items"][0]
+    assert response.json()["status"] == "approved" and response.json()["review_state"] == "unreviewed"
+    assert response.json()["amount"] == 125 and response.json()["balance"] == 5 and balance(app) == 5
+    mine = app.call("GET", "/api/credits/payments", app.db.student).json()["items"][0]
+    assert mine["status"] == "approved" and mine["review_state"] == "unreviewed"
+    overview = app.call("GET", "/api/admin/overview", app.db.admin).json()
+    assert overview["unreviewed_count"] == 1 and overview["all_time"]["count"] == 1
     proof = app.call("GET", f"/api/admin/payments/{txn}/proof", app.db.admin)
     assert proof.status_code == 200 and proof.content.startswith(b"\x89PNG") and proof.headers["x-content-type-options"] == "nosniff"
 
-    first = app.call("POST", f"/api/admin/payments/{txn}/approve", app.db.admin).json()
-    again = app.call("POST", f"/api/admin/payments/{txn}/approve", app.db.admin).json()
-    assert first == {"status": "approved", "credited": True, "balance": 5} and again["credited"] is False
-    assert balance(app) == 5
-    history = app.call("GET", "/api/credits/history", app.db.student).json()["entries"]
-    assert [(e["kind"], e["delta"], e["balance_after"]) for e in history] == [("purchase", 5, 5)]
-    approved = app.call("GET", "/api/admin/payments?status=approved", app.db.admin).json()["items"][0]
-    assert [step["action"] for step in approved["audit"]] == ["submitted", "approved"]
-    assert app.call("GET", "/api/credits/payments", app.db.student).json()["items"][0]["status"] == "approved"
+    confirmed = app.call("POST", f"/api/admin/payments/{txn}/confirm", app.db.admin).json()
+    again = app.call("POST", f"/api/admin/payments/{txn}/confirm", app.db.admin).json()
+    assert confirmed == {"status": "approved", "changed": True, "credited": False, "balance": 5}
+    assert again["changed"] is False and balance(app) == 5
+    item = app.call("GET", "/api/admin/payments?status=approved", app.db.admin).json()["items"][0]
+    assert [step["action"] for step in item["audit"]] == ["submitted", "confirmed"]
+    assert item["user_email"] == f"{app.db.student}@x.test" and item["reference_number"] == "REF-1001"
+    assert "pymt_txn_proof_file_path" not in item
 
 
-def test_rejected_adds_nothing_and_tells_the_person_why(app):
-    txn = buy(app).json()["pymt_txn_id"]
+def test_a_rejection_takes_back_the_unused_credits_and_says_why(app):
+    txn = buy(app, credits_wanted=20, reference="REF-2020").json()["pymt_txn_id"]
+    assert balance(app) == 20
+    review.debit(app.db, 5)   # five credits used on scans
+    assert balance(app) == 15
     assert app.call("POST", f"/api/admin/payments/{txn}/reject", app.db.admin, json={}).status_code == 422
     assert app.call("POST", f"/api/admin/payments/{txn}/reject", app.db.admin, json={"reason": "    "}).status_code == 422
-    result = app.call("POST", f"/api/admin/payments/{txn}/reject", app.db.admin, json={"reason": "Wrong amount sent"})
-    assert result.json()["status"] == "rejected" and balance(app) == 0
-    mine = app.call("GET", "/api/credits/payments", app.db.student).json()["items"][0]
-    assert mine["status"] == "rejected" and mine["reject_reason"] == "Wrong amount sent"
-    assert app.call("POST", f"/api/admin/payments/{txn}/approve", app.db.admin).status_code == 409
+    result = app.call("POST", f"/api/admin/payments/{txn}/reject", app.db.admin, json={"reason": "Wrong amount sent"}).json()
+    assert result == {"status": "rejected", "changed": True, "credited": False, "credits_taken_back": 15, "balance": 0}
     assert balance(app) == 0
-    assert buy(app).status_code == 200   # a rejected reference may be sent again
+    mine = app.call("GET", "/api/credits/payments", app.db.student).json()["items"][0]
+    assert mine["status"] == "rejected" and mine["reject_reason"] == "Wrong amount sent" and mine["credits_taken_back"] == 15
+    assert app.call("POST", f"/api/admin/payments/{txn}/confirm", app.db.admin).status_code == 409
+    assert app.call("POST", f"/api/admin/payments/{txn}/reject", app.db.admin, json={"reason": "again"}).json()["changed"] is False
+    assert balance(app) == 0
+    assert buy(app, reference="REF-2020").status_code == 409   # a rejected reference number stays used
 
 
 def test_a_student_or_a_stranger_cannot_use_admin_routes(app):
@@ -200,23 +207,23 @@ def test_a_student_or_a_stranger_cannot_use_admin_routes(app):
     assert app.call("GET", "/api/admin/me", app.db.student).json() == {"is_admin": False}
     assert app.call("GET", "/api/admin/me", app.db.admin).json() == {"is_admin": True}
     for user, expected in ((app.db.student, 403), (stranger, 403), (None, 401)):
-        for method, path in (("GET", "/api/admin/payments"), ("GET", f"/api/admin/payments/{txn}/proof"),
-                             ("POST", f"/api/admin/payments/{txn}/approve"), ("POST", f"/api/admin/payments/{txn}/reject")):
+        for method, path in (("GET", "/api/admin/overview"), ("GET", "/api/admin/payments"),
+                             ("GET", f"/api/admin/payments/{txn}/proof"),
+                             ("POST", f"/api/admin/payments/{txn}/confirm"), ("POST", f"/api/admin/payments/{txn}/reject")):
             response = app.call(method, path, user, json={"reason": "because"} if method == "POST" else None)
             assert response.status_code == expected, (user, path, response.text)
-    # another person's proof is not readable through the user route either
     assert app.call("GET", f"/api/credits/payments/{txn}/proof", stranger).status_code == 404
     assert app.call("GET", f"/api/credits/payments/{txn}/proof", app.db.student).status_code == 200
-    # the user id header must be the signed-in person
     forged = app.client.post("/api/credits/purchase", json={"credit_amount": 5},
                              headers={"Authorization": f"Bearer {stranger}", "X-User-Id": app.db.student})
     assert forged.status_code == 403 and balance(app) == 0
 
 
-def test_an_admin_cannot_verify_their_own_payment(app):
+def test_an_admin_cannot_review_their_own_purchase(app):
     txn = buy(app, user=app.db.admin).json()["pymt_txn_id"]
-    assert app.call("POST", f"/api/admin/payments/{txn}/approve", app.db.admin).status_code == 403
-    assert balance(app, app.db.admin) == 0
+    assert app.call("POST", f"/api/admin/payments/{txn}/confirm", app.db.admin).status_code == 403
+    assert app.call("POST", f"/api/admin/payments/{txn}/reject", app.db.admin, json={"reason": "my own"}).status_code == 403
+    assert balance(app, app.db.admin) == 5
 
 
 def test_bad_proofs_are_refused_and_record_nothing(app):
@@ -237,17 +244,15 @@ def test_bad_proofs_are_refused_and_record_nothing(app):
     assert buy(app, content_type="application/pdf", data=PDF).status_code == 200
 
 
-def test_duplicate_submissions_make_one_request(app):
-    assert buy(app).status_code == 200
-    duplicate = buy(app)
-    assert duplicate.status_code == 409 and "already used" in duplicate.json()["detail"]
-    assert len(app.supabase.files) == 1   # the refused upload was removed
+def test_a_reference_number_is_refused_in_any_spacing_or_case(app):
+    assert buy(app, reference="REF-1001").status_code == 200
+    for reference in ("ref 1001", " REF1001 ", "ref--1001"):
+        duplicate = buy(app, reference=reference)
+        assert duplicate.status_code == 409 and "already used" in duplicate.json()["detail"], reference
+    assert len(app.supabase.files) == 1   # the refused uploads were removed
     assert buy(app, method="card").status_code == 200
-    assert buy(app, method="card").status_code == 409
-    for number in range(3):
-        assert buy(app, reference=f"REF-20{number}0").status_code == 200
-    assert buy(app, reference="REF-9999").status_code == 429   # five payments already waiting
-    assert balance(app) == 0
+    assert buy(app, method="card").status_code == 200   # card purchases have no reference and no limit
+    assert balance(app) == 15
 
 
 def test_a_failed_upload_records_no_payment(app):
@@ -265,5 +270,19 @@ def test_the_old_instant_credit_routes_are_gone(app):
 
 def test_unknown_or_malformed_payment_ids_are_not_found(app):
     for txn in ("nope", str(uuid.uuid4())):
-        assert app.call("POST", f"/api/admin/payments/{txn}/approve", app.db.admin).status_code == 404
+        assert app.call("POST", f"/api/admin/payments/{txn}/confirm", app.db.admin).status_code == 404
+        assert app.call("POST", f"/api/admin/payments/{txn}/reject", app.db.admin, json={"reason": "not here"}).status_code == 404
         assert app.call("GET", f"/api/admin/payments/{txn}/proof", app.db.admin).status_code == 404
+
+
+def test_the_overview_and_the_filters_count_today_in_the_philippines(app):
+    buy(app, reference="REF-3001")
+    buy(app, method="card")
+    today = dt.datetime.now(timezone(timedelta(hours=8))).date().isoformat()
+    overview = app.call("GET", "/api/admin/overview", app.db.admin).json()
+    assert overview["philippine_date"] == today
+    assert overview["all_time"] == {"count": 2, "credits": 10, "amount": 250.0}
+    assert overview["today"]["count"] == 2 and overview["by_review_state"]["unreviewed"] == 2
+    listed = app.call("GET", f"/api/admin/payments?review_state=unreviewed&from={today}&to={today}&limit=1", app.db.admin).json()
+    assert listed["total"] == 2 and len(listed["items"]) == 1 and listed["pending_count"] == 2
+    assert app.call("GET", f"/api/admin/payments?from={today}&to=2000-01-01", app.db.admin).status_code == 422

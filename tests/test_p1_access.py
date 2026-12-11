@@ -8,7 +8,7 @@ def _payment_stubs(monkeypatch):
         return "user-b"
     async def submit(*args):
         return {"pymt_txn_id": "own-transaction", "checkout_reference": "fake", "amount": 125,
-                "credit_amount": 5, "balance": 0, "method": "card", "status": "pending"}
+                "credit_amount": 5, "balance": 5, "method": "card", "status": "approved", "review_state": "unreviewed"}
     main.app.dependency_overrides[main.get_authenticated_user_id] = user
     monkeypatch.setattr(main.payment_service, "submit", submit)
 
@@ -30,7 +30,7 @@ def test_simulated_payments_stay_on_by_default(monkeypatch, path, payload):
     monkeypatch.delenv("SIMULATED_PAYMENTS_ENABLED", raising=False)
     try:
         response = TestClient(main.app).post(path, json=payload, headers={"X-User-Id": "user-b"})
-        assert response.status_code == 200 and response.json()["status"] == "pending"
+        assert response.status_code == 200 and response.json()["status"] == "approved"
     finally:
         main.app.dependency_overrides.clear()
 

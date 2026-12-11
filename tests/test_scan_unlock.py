@@ -162,12 +162,15 @@ class _Wallet:
             def execute(self_inner):
                 if name == "get_credit_balance":
                     return type("R", (), {"data": wallet.balance})()
-                assert name == "purchase_credits"
-                key = args["p_idempotency_key"]
+                assert name == "submit_instant_purchase", name
+                wallet.tables.setdefault("pymt_txn", []).append({
+                    "pymt_txn_id": args["p_pymt_txn_id"], "user_id": args["p_user_id"], "pymt_txn_status": "paid",
+                    "pymt_txn_needs_review": True, "pymt_txn_review_state": "unreviewed", "pymt_txn_credits": args["p_credits"]})
+                key = "purchase:" + args["p_pymt_txn_id"]
                 if key not in wallet.purchases:
                     wallet.purchases.append(key)
-                    wallet.balance += args["p_amount"]
-                return type("R", (), {"data": wallet.balance})()
+                    wallet.balance += args["p_credits"]
+                return type("R", (), {"data": {"status": "paid", "credited": True, "balance": wallet.balance}})()
         return Call()
 
 
@@ -180,12 +183,13 @@ def wallet(monkeypatch):
     return db
 
 
-def test_a_purchase_records_a_pending_request_and_adds_no_credits(wallet):
+def test_a_purchase_is_recorded_for_review_and_its_credits_are_added_at_once(wallet):
     result = asyncio.run(payments.payment_service.submit("user", 20, "card"))
-    assert result["amount"] == 450.0 and result["status"] == "pending" and result["checkout_reference"].startswith("RS-")
+    assert result["amount"] == 450.0 and result["status"] == "approved" and result["checkout_reference"].startswith("RS-")
+    assert result["review_state"] == "unreviewed" and result["balance"] == 20
     row = wallet.tables["pymt_txn"][0]
-    assert row["pymt_txn_status"] == "pending" and row["pymt_txn_needs_review"] and row["user_id"] == "user"
-    assert wallet.balance == 0 and wallet.purchases == []
+    assert row["pymt_txn_status"] == "paid" and row["pymt_txn_needs_review"] and row["user_id"] == "user"
+    assert wallet.balance == 20 and wallet.purchases == ["purchase:" + row["pymt_txn_id"]]
 
 
 def test_the_price_cannot_be_chosen_by_the_buyer(wallet):
