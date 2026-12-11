@@ -84,8 +84,8 @@ def test_summary_failure_returns_null(monkeypatch):
     ("Methodology", False, "methodology"),
     ("claim_support", False, "claims"),
     ("claim", False, "claims"),
-    ("numbers", False, "numeric"),
-    ("numeric_consistency", False, "numeric"),
+    ("numbers", False, "claims"),               # no figures anywhere: Evidence Consistency cannot be charged, so the card is not
+    ("numeric_consistency", False, "claims"),   # coloured as it either (2026-12-10: card and charge are the same area)
     ("objectives_alignment", False, "objectives"),
     ("methodology_fit", False, "methodology"),
     (None, False, "claims"),
@@ -252,7 +252,7 @@ def test_user_facing_gemini_strings_are_plain_text(monkeypatch):
 
 def test_one_fake_gemini_call_returns_only_verified_recommendations(monkeypatch):
     calls = []
-    raw = {"highlighted_inconsistencies": [
+    raw = {"failed_dimension": "claim_support", "highlighted_inconsistencies": [
         {"section": "B", "quote": "B says no effect.", "what": "Conflict", "why": "A reports improvement."},
         {"section": "A", "quote": "not in A", "what": "Unsupported", "why": "No source."}],
         "recommendations": [
@@ -403,7 +403,7 @@ def test_a_batch_is_one_request_and_each_answer_is_read_by_its_pair_number(monke
         prompts.append((prompt, max_tokens))
         return {"pairs": [
             {"pair_id": 7, "severity": "None", "link_summary": "They connect.", "highlighted_inconsistencies": [], "recommendations": []},
-            {"pair_id": "9", "severity": "Moderate", "link_summary": "Goal and method differ.",
+            {"pair_id": "9", "severity": "Moderate", "link_summary": "Goal and method differ.", "failed_dimension": "context_alignment",
              "highlighted_inconsistencies": [{"section": "C", "quote": "C text here.", "what": "The goal changes.", "why": "The reader cannot follow."}],
              "recommendations": []},
             {"pair_id": 99, "severity": "Critical"},                   # not one of the pairs asked about: ignored

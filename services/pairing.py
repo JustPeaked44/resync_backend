@@ -14,6 +14,7 @@ Far-apart pairs are scored per ROLE PAIR (group_key): a paper split into many su
 and each of them counting as its own check would let one role pair outweigh the rest. The group counts once, at its lowest score.
 """
 
+import math
 import re
 from functools import lru_cache
 import os
@@ -207,6 +208,100 @@ def tail_window(text: str, limit: int = WINDOW_WORDS) -> str:
     return " ".join(words[-limit:]) if len(words) > limit else " ".join(taken)
 
 
+# ---- Profile skim_v1 (OFF by default): windows of every section instead of the start of each section only.
+# This block is IDENTICAL in services/pairing.py and services/v7_logic.py (tests/test_skim.py checks the two copies match).
+# Every number is an UNTUNED placeholder - needs labelled data. None was set from a fixture.
+SKIM_WINDOW_WORDS = int(os.getenv("SKIM_WINDOW_WORDS", "170"))    # UNTUNED. Capped by skim_window_words() so a window fits the model's 256 tokens
+SKIM_STEP_WORDS = int(os.getenv("SKIM_STEP_WORDS", "85"))         # UNTUNED
+SKIM_M = int(os.getenv("SKIM_M", "3"))                            # UNTUNED: lowest-matching window pairs scored per pair of sections
+SKIM_PERCENTILE = float(os.getenv("SKIM_PERCENTILE", "10"))       # UNTUNED
+# Weakest link: the pair score is a low percentile of its window scores. "original" keeps only the original 170-word pair's scores.
+# Design choice, no source, pending expert validation.
+SKIM_AGGREGATION = os.getenv("SKIM_AGGREGATION", "percentile")
+SKIM_MAX_WINDOWS = int(os.getenv("SKIM_MAX_WINDOWS", "400"))      # UNTUNED: hard cap on windows per scan; over it the step is widened and coverage reported
+SKIM_TOKENS_PER_WORD = 1.5   # design choice, untuned: a safe words-to-tokens estimate, so a window never needs more than the model's 256 tokens
+
+
+def skim_enabled() -> bool:
+    return "skim_v1" in [name.strip() for name in os.getenv("SCORING_PROFILES", "").split(",")]
+
+
+def skim_window_words(max_tokens: int = 256) -> int:
+    return max(1, min(SKIM_WINDOW_WORDS, int(max_tokens / SKIM_TOKENS_PER_WORD)))
+
+
+def window_count(length: int, window: int, step: int) -> int:
+    """N = ceil((L - w) / s) + 1 windows for a section of L words; a section of w words or fewer is one window (none when empty)."""
+    if length <= 0:
+        return 0
+    if length <= window:
+        return 1
+    return math.ceil((length - window) / step) + 1
+
+
+def window_ranges(length: int, window: int, step: int) -> list:
+    """[(start, end)] word ranges of the windows. The last one is moved back so it ends at the section's end and is full size."""
+    count = window_count(length, window, step)
+    if count == 0:
+        return []
+    if length <= window:
+        return [(0, length)]
+    starts = []
+    for k in range(count):
+        start = min(k * step, length - window)
+        if not starts or start != starts[-1]:
+            starts.append(start)
+    return [(start, start + window) for start in starts]
+
+
+def plan_step(lengths: list, window: int, step: int, cap: Optional[int]) -> tuple:
+    """(step used, widened, over_cap): the smallest step at or above `step` for which all sections together need at most `cap`
+    windows. Widening the step (past the window size it leaves gaps) lowers coverage, which the caller reports. over_cap is True
+    when even the widest step cannot fit the cap (every long section keeps a start and an end window)."""
+    def total(s: int) -> int:
+        return sum(window_count(n, window, s) for n in lengths)
+    if cap is None or total(step) <= cap:
+        return step, False, False
+    widest = max(max(lengths, default=0), step)
+    if total(widest) > cap:
+        return widest, True, True
+    low, high = step, widest
+    while low < high:
+        middle = (low + high) // 2
+        if total(middle) <= cap:
+            high = middle
+        else:
+            low = middle + 1
+    return low, True, False
+
+
+def coverage(lengths: list, scored_ranges: list) -> float:
+    """Words covered by at least one scored window / total words. scored_ranges[i] is the list of (start, end) ranges scored in section i."""
+    total = sum(lengths)
+    if total <= 0:
+        return 0.0
+    covered = 0
+    for ranges in scored_ranges:
+        end_of_last = -1
+        for start, end in sorted(ranges):
+            start = max(start, end_of_last)
+            if end > start:
+                covered += end - start
+                end_of_last = end
+    return covered / total
+
+
+def percentile(values: list, q: float) -> float:
+    """The q-th percentile (0 to 100) by linear interpolation: the weakest-link score of a pair's window scores."""
+    ordered = sorted(values)
+    if len(ordered) == 1:
+        return ordered[0]
+    position = (len(ordered) - 1) * min(max(q, 0.0), 100.0) / 100.0
+    low = int(math.floor(position))
+    high = min(low + 1, len(ordered) - 1)
+    return ordered[low] + (ordered[high] - ordered[low]) * (position - low)
+
+
 def locate(section_text: str, window: str) -> Dict[str, Optional[int]]:
     """Where a compared window sits in its section: paragraph numbers (1-based) and character offsets in the section text."""
     text = section_text or ""
@@ -355,6 +450,10 @@ def rule_pairs(sections: List[Dict[str, Any]], roles: Dict[str, str]) -> List[Tu
     literature basis, which includes the objective pairs with Methodology, Results, Discussion and Conclusion); a paper with no recognised role keeps every pair, because nothing can be called important."""
     any_roles = has_roles(sections, roles)
     every = [(i, j) for i in range(len(sections)) for j in range(i + 1, len(sections)) if default_pair(i, j, sections, roles, any_roles)]
+    from services import scoring_profiles
+    if scoring_profiles.enabled("evidence_v1"):   # candidate profile, OFF by default: only pairs with a source or a written reason
+        from services import evidence
+        every = evidence.justified_pairs(every, sections, roles)
     if len(every) <= ALL_PAIRS_LIMIT:
         return every
     important = [(i, j) for i, j in every
@@ -429,6 +528,14 @@ def annotate_flow(flow: List[Dict[str, Any]], sections: List[Dict[str, Any]], ro
         pair["user_modified"] = "included" if pair.get("user_included") else None
 
 
+def _held_reason(sections, roles, i, j):
+    from services import scoring_profiles
+    if not scoring_profiles.enabled("evidence_v1"):   # candidate profile, OFF by default
+        return None
+    from services import evidence
+    return evidence.why_not_compared(sections[i], sections[j], _role(sections, roles, i), _role(sections, roles, j))
+
+
 def pairing_summary(flow: List[Dict[str, Any]], sections: List[Dict[str, Any]], roles: Dict[str, str],
                     excluded_sections: List[Dict[str, str]], overrides: Dict[str, Any]) -> Dict[str, Any]:
     """The rules used, every section left out and why, and every possible pair that was not compared and why."""
@@ -443,6 +550,8 @@ def pairing_summary(flow: List[Dict[str, Any]], sections: List[Dict[str, Any]], 
                 reason = "You removed this pair."
             elif len((sections[i]["text"] or "").split()) < 5 or len((sections[j]["text"] or "").split()) < 5:
                 reason = "One of the sections has too little text to compare."
+            elif (held := _held_reason(sections, roles, i, j)):
+                reason = held
             elif not default_pair(i, j, sections, roles, any_roles):
                 role_a, role_b = _role(sections, roles, i), _role(sections, roles, j)
                 reason = ("They follow each other and no section role was recognised, so they are not compared." if not any_roles else

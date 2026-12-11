@@ -21,6 +21,7 @@ NUMERIC_RULE = "both"
 CALIBRATION = ((0.15, 0.0), (0.45, 0.60), (0.65, 0.86), (0.82, 1.0))
 # Gemini decides whether a pair holds a REAL inconsistency ("None" is a false alarm); the model's rating then grades it
 # for display: below 0.40 Critical, 0.40 to 0.65 Moderate, 0.65 to 0.85 Minor. Grades do not change the score.
+REBATCH_SIZE = 4   # pairs per request when a larger batch failed (design choice)
 MIN_HALF_CHECKS = 3  # a kind of check with fewer than this is still weighed as half, but the category is marked limited: one miss swings it a lot
 OVERALL_POWER = float(os.getenv("OVERALL_POWER", "1"))  # 1 = plain average of the four categories (see overall_from for lower values)
 # A failed check still earns part of a point so the four categories do not all drop by the same step when one pair is weak:
@@ -32,6 +33,10 @@ CONTRADICTION_CREDIT = {"Critical": 0.0, "Moderate": 0.25, "Minor": 0.5}
 # (The weak-link rule that charged a neighbouring pair rated below CHECK_PASS_AT was removed with the neighbour checks, 2026-12-09.)
 # scoring-2026-12-02.4 (owner decision 2026-12-02): every check earns 1.0, 0.5, 0.25 or 0.0, never a credit in between.
 CREDIT_LEVELS = (0.0, 0.25, 0.5)   # what a check that is not perfect and not graded can earn
+# Profile penalty_v1 (OFF by default): points each verified finding takes off its area. Source: Freitag et al. (2021, TACL
+# 9:1460-1474), who weigh Minor 1 and Major (our Moderate) 5 and left the Critical level out. A Critical finding is therefore
+# weighed as Major (owner decision 2026-12-10: no peer-reviewed source was found for a higher weight). Translation quality, not theses.
+PENALTY_POINTS = {"Critical": 5.0, "Moderate": 5.0, "Minor": 1.0}
 CHECK_PASS_AT = 0.5  # when the AI review did not finish, a pair rated at or above this passes the category on its rating alone
 # Internal score keys (as the model and Gemini name them) -> the names the API and UI show.
 DIMENSION_NAMES = {"objectives_alignment": "context_alignment", "methodology_fit": "operational_alignment",
@@ -145,6 +150,35 @@ def duplicate_issue_orders(scored):
     return duplicate
 
 
+def _provisional(pair):
+    from services import evidence
+    roles = pair.get("roles") or {}
+    return evidence.is_provisional(roles.get("section_a"), roles.get("section_b"))
+
+
+def same_evidence_orders(scored):
+    """Profile evidence_v1: orders of the pairs whose problem rests on the same sentences an earlier pair already counted, whichever of
+    the two was highlighted and which was the reference, and however much of the sentence was quoted."""
+    def same(a, b):
+        return a in b or b in a
+
+    weight = {"Critical": 0, "Moderate": 1, "Minor": 2}
+    seen, duplicate = [], set()
+    for p in sorted(scored, key=lambda item: (weight.get(item.get("severity"), 3), item.get("order") or 0)):
+        explanation = p.get("explanation") or {}
+        if p.get("severity") not in weight:
+            continue
+        quotes = {_norm_quote(i.get("quote")) for i in explanation.get("highlighted_inconsistencies") or [] if i.get("quote")}
+        quotes |= {_norm_quote(r.get("sentence")) for r in explanation.get("reference_list") or [] if r.get("sentence")}
+        if not quotes:
+            continue
+        if any(all(any(same(q, other) for other in earlier) for q in quotes) for earlier in seen):
+            duplicate.add(p.get("order"))
+        else:
+            seen.append(quotes)
+    return duplicate
+
+
 def overall_from(values, power=None):
     """The overall score from the category percentages: a power mean, M_p = (sum(v^p) / n) ^ (1 / p).
 
@@ -243,6 +277,49 @@ CHECK_RULES = {
                         "diagram or screen description, or a sentence that is not in the part), so there is nothing to fix in the "
                         "argument. No recommendation is shown and it costs nothing: full point."),
 }
+# Added to the report only while a profile that needs it is on (the default report is unchanged).
+PROFILE_CHECK_RULES = {
+    "penalty_v1": {
+        "contradiction": ("An inconsistency was quoted in this category; it takes points off the area by grade (Critical or Moderate 5, "
+                          "Minor 1; the weights of Freitag et al. 2021 for translation quality, adapted to manuscripts)."),
+    },
+    "applicability_v1": {
+        "not_applicable_for_pair": ("Not applicable (profile applicability_v1): for this pair of sections the part does not apply (design choice, "
+                                    "pending expert validation). It is not counted, so it is neither a pass nor a failure."),
+    },
+    "evidence_v1": {
+        "ai_unavailable": ("Not reviewed (profile evidence_v1): the AI did not answer for this pair. It is not counted, so it is "
+                           "neither a pass nor a failure."),
+        "provisional_pair": ("Held (profile evidence_v1): the reason for comparing these two parts has not been accepted yet. It is not "
+                             "counted, so it is neither a pass nor a failure, and no advice is given on it."),
+    },
+    "numbers_v2": {
+        "unverified_numbers": ("Unverified (profile numbers_v2): no quantity (a figure with the same unit and meaning) appears in both sections, so "
+                               "no number could be checked. It earns no pass and does not count as a check."),
+        "matched_quantity": ("Matched (profile numbers_v2): the same quantity appears in both sections with the same value. The check takes "
+                             "the stricter of that and the model's rating: a full point only when the rating also passes."),
+    },
+}
+
+
+def severity_rulebook():
+    """SEVERITY_RULEBOOK as the report words it: under penalty_v1 each grade says what it costs in points, not in shares."""
+    from services import scoring_profiles
+    if not scoring_profiles.enabled("penalty_v1"):
+        return SEVERITY_RULEBOOK
+    return {grade: rule.split(" Loses ")[0] + (f" Takes {int(PENALTY_POINTS[grade])} {'point' if PENALTY_POINTS[grade] == 1 else 'points'} off the area."
+                                               if grade in PENALTY_POINTS else "")
+            for grade, rule in SEVERITY_RULEBOOK.items()}
+
+
+def check_rules_for_report():
+    from services import scoring_profiles
+    extra = {}
+    for name in scoring_profiles.active():
+        extra.update(PROFILE_CHECK_RULES.get(name, {}))
+    return {**CHECK_RULES, **extra} if extra else CHECK_RULES
+
+
 CHECK_STATUSES = {
     "evaluated": "Judged and counted in the score.",
     "ai_failed": "Counted, but on the model's rating alone because the AI review did not finish.",
@@ -259,8 +336,49 @@ def rating_credit(rating):
     return 0.0 if rating < 0.125 else 0.25 if rating < 0.375 else 0.5
 
 
+def _quoted_in(pair, key):
+    """Was a problem quoted for this pair in this category (by the AI review or a fixed rule)?"""
+    if pair.get("severity") not in GRADED:
+        return False
+    also = (pair.get("explanation") or {}).get("also_failed") or {}
+    return pair.get("failed_dimension") == key or key in also
+
+
+def _profile_not_applicable(pair, key):
+    """Profile applicability_v1 (OFF by default, services/applicability.py): is this part not applicable for this pair?
+    Never when a problem was quoted in the part, and never for a whole-paper pair (it keeps its own rule below)."""
+    from services import scoring_profiles
+    if not scoring_profiles.enabled("applicability_v1") or pair.get("found_by_full_check") or _quoted_in(pair, key):
+        return False
+    from services import applicability
+    return not applicability.part_counts(pair, key)
+
+
+def _profile_numbers_unverified(pair):
+    """Profile numbers_v2 (OFF by default, services/numbers_v2.py): no quantity matched between the two sections, so the numbers are
+    unverified and the model's numeric head is ignored. A problem quoted in the part, and a whole-paper pair, keep their own rules."""
+    from services import scoring_profiles
+    result = pair.get("numbers_v2")
+    return bool(scoring_profiles.enabled("numbers_v2") and result and result["state"] == "unverified"
+                and not pair.get("found_by_full_check") and not _quoted_in(pair, "numeric_consistency"))
+
+
+def _profile_numbers_matched(pair):
+    """Profile numbers_v2 (OFF by default): a quantity was matched between the two sections with the same value. The numeric check then
+    takes the STRICTER of the rule result (a pass) and the model head's result. A quoted problem in the part and a whole-paper pair keep
+    their own rules."""
+    from services import scoring_profiles
+    result = pair.get("numbers_v2")
+    return bool(scoring_profiles.enabled("numbers_v2") and result and result["state"] == "matched"
+                and not pair.get("found_by_full_check") and not _quoted_in(pair, "numeric_consistency"))
+
+
 def _check(pair, key):
     """(status, rule, credit, severity charged) for one pair judged for one category."""
+    if _profile_not_applicable(pair, key):
+        return "not_applicable", "not_applicable_for_pair", None, None
+    if key == "numeric_consistency" and _profile_numbers_unverified(pair):
+        return "insufficient_evidence", "unverified_numbers", None, None
     if pair.get("advice_filtered"):
         return "evaluated", "advice_filtered", 1.0, None
     severity = pair.get("severity")
@@ -275,11 +393,17 @@ def _check(pair, key):
     charge = severity if graded and pair.get("failed_dimension") == key else (also.get(key) if graded else None)
     if charge:
         return "evaluated", "contradiction", CONTRADICTION_CREDIT.get(charge, 0.0), charge
+    if key == "numeric_consistency" and _profile_numbers_matched(pair):
+        head = pair["scores"].get(key)   # the rule passes, so the stricter result is the head's; no head: the rule alone
+        return "evaluated", "matched_quantity", 1.0 if head is None or head >= CHECK_PASS_AT else rating_credit(head), None
     rating = pair["scores"].get(key)
     model_rated = rating is not None and (key != "numeric_consistency" or pair.get("numeric_applicable", True))
     if severity is None:   # no AI verdict: only the model's rating is left
         if not model_rated:
             return "insufficient_evidence", "no_rating", None, None
+        from services import scoring_profiles
+        if scoring_profiles.enabled("evidence_v1") or scoring_profiles.enabled("proof_v1"):   # no review, no points either way
+            return "insufficient_evidence", "ai_unavailable", None, None
         return "ai_failed", "ai_failed", 1.0 if rating >= CHECK_PASS_AT else rating_credit(rating), None
     if not model_rated:
         return "evaluated", "no_figure_conflict", 1.0, None
@@ -307,18 +431,25 @@ def manuscript_score(pairs, transitions=None):
     applicable categories, rounded up. Every pair gets a `score_trace` with each check's status, rule, points and its cost.
     `transitions` is accepted for older callers and not used."""
     from services.pairing import group_key, group_label
+    from services import applicability, scoring_profiles
     scored = [p for p in pairs if p["scores"]["overall_coherence"] is not None]
     duplicates = duplicate_issue_orders(scored) | {p.get("order") for p in scored if p.get("issue_shown_elsewhere")}
+    if scoring_profiles.enabled("evidence_v1"):   # candidate profile, OFF by default
+        from services import evidence
+        duplicates |= same_evidence_orders(scored)
     traces = {id(p): {} for p in pairs}
     for p in pairs:
         if p["scores"]["overall_coherence"] is None:
             traces[id(p)] = {name: {"status": "insufficient_evidence", "rule": "not_rated", "credit": None, "counted": False}
                              for name in DIMENSION_NAMES.values()}
     breakdown = {}
+    penalised = scoring_profiles.enabled("penalty_v1")   # candidate profile, OFF by default
     for key, name in DIMENSION_NAMES.items():
         groups = {}
         for p in scored:
-            if p.get("order") is not None and p.get("order") in duplicates:
+            if scoring_profiles.enabled("evidence_v1") and _provisional(p):   # held for review: neither passed nor failed
+                status, rule, credit, charge = "not_applicable", "provisional_pair", None, None
+            elif p.get("order") is not None and p.get("order") in duplicates:
                 status, rule, credit, charge = "same_issue", "same_issue", None, None
             else:
                 status, rule, credit, charge = _check(p, key)
@@ -338,6 +469,7 @@ def manuscript_score(pairs, transitions=None):
             for other, other_entry in members[1:]:   # represented by the lowest-scoring pair of its group
                 other_entry.update(counted=False, group=group_label(gkey), represented_by=f"P{first.get('order')}")
             cross_checks.append((first, entry))
+        floored = scoring_profiles.enabled("evidence_v1")   # candidate profile, OFF by default
         total = len(cross_checks)
         passed = sum(e["credit"] >= 1 for _, e in cross_checks)
         earned = sum(e["credit"] for _, e in cross_checks)
@@ -355,15 +487,36 @@ def manuscript_score(pairs, transitions=None):
                                "cross": {"items": 0, "passed": 0, "pairs": 0, "groups": 0},
                                "basis": None, "limited": False, "estimated": 0, "baseline": None, "penalty": 0, "deductions": []}
             continue
+        found = [(p, e) for members in groups.values() for p, e in members if e["rule"] == "contradiction"] if penalised else []
         score = earned / total   # points earned / checks counted: every counted check weighs the same (scoring-2026-11-29.6)
         share = 100 / total      # what one check is worth in this category
         for _, entry in cross_checks:
-            entry["category_points"] = round(entry["credit"] * share, 4)
-            entry["category_points_lost"] = round((1 - entry["credit"]) * share, 4)
+            lost_share = share
+            if floored:   # a lost point is never worth more than in an area with MIN_HALF_CHECKS checks, whatever the grade
+                lost_share = 100 / max(total, MIN_HALF_CHECKS)
+            entry["category_points_lost"] = round((1 - entry["credit"]) * lost_share, 4)
+            entry["category_points"] = round(share - entry["category_points_lost"], 4)
+        if floored:
+            score = 1 - sum(e["category_points_lost"] for _, e in cross_checks) / 100
+            score = min(1.0, max(0.0, round(score, 6)))
+            earned = score * total
+        if penalised:   # every verified finding takes its own points, also one in a pair its group's representative stands for
+            for _, entry in [item for members in groups.values() for item in members]:
+                entry.pop("category_points", None)
+                entry["category_points_lost"] = PENALTY_POINTS.get(entry["severity"], 0.0) if entry["rule"] == "contradiction" else 0.0
+                if entry["category_points_lost"]:
+                    entry["counted"] = True
+                    entry.pop("represented_by", None)
+            score = max(0.0, 1 - sum(e["category_points_lost"] for _, e in found) / 100)
+            failures = [{"order": p.get("order"), "section_a": p.get("section_a", ""), "section_b": p.get("section_b", ""),
+                         "reason": "contradiction", "rule": e["rule"], "severity": e["severity"], "rating": e["rating"],
+                         "credit": e["credit"], "kind": e["kind"]} for p, e in found]
         # Where the points went, for "Where points were lost": a quoted problem (its grade).
         deductions = [{"order": p.get("order"), "section_a": p.get("section_a", ""), "section_b": p.get("section_b", ""),
-                       "severity": entry["severity"], "points": entry["category_points_lost"]}
-                      for p, entry in cross_checks if entry["rule"] == "contradiction" and entry["credit"] < 1]
+                       "severity": entry["severity"], "points": entry["category_points_lost"],
+                       **({"within": p["within_section"]} if p.get("within_section") else {})}
+                      for p, entry in (found if penalised else cross_checks)
+                      if entry["rule"] == "contradiction" and entry["category_points_lost"] > 0]
         estimated = sum(e["status"] == "ai_failed" for _, e in cross_checks)
         breakdown[name] = {"score": whole_percent(score * 100), "exact": round(score * 100, 2), "halves": False, "items": total,
                            "passed": passed,
@@ -378,7 +531,16 @@ def manuscript_score(pairs, transitions=None):
                            "basis": "points_over_checks",
                            "limited": total < MIN_HALF_CHECKS, "estimated": estimated,
                            "baseline": None, "penalty": round(sum(d["points"] for d in deductions), 2), "deductions": deductions}
+        if penalised:
+            breakdown[name]["basis"] = "severity_penalty"
+            # nothing found and no check the AI actually reviewed: that is not a perfect area
+            if not found and estimated == total:
+                breakdown[name].update(score="N/A", exact=None, na_reason="Not enough evidence: the AI review did not finish")
     applicable = [name for name, entry in breakdown.items() if entry["score"] != "N/A"]
+    if scoring_profiles.enabled("applicability_v1"):   # the check count beside each area score (only when the profile is on)
+        for name in DIMENSION_NAMES.values():
+            not_applicable = sum(traces[id(p)][name].get("rule") == "not_applicable_for_pair" for p in scored)
+            breakdown[name]["applicability"] = {"checks_counted": breakdown[name].get("items", 0), "pairs_not_applicable": not_applicable}
     for p in pairs:
         checks = traces[id(p)]
         for entry in checks.values():
@@ -386,6 +548,8 @@ def manuscript_score(pairs, transitions=None):
                 entry["overall_points_lost"] = round(entry["category_points_lost"] / len(applicable), 4)
         p["score_trace"] = {"checks": checks,
                             "points_lost": round(sum(e.get("overall_points_lost") or 0 for e in checks.values()), 4)}
+        if scoring_profiles.enabled("applicability_v1"):   # only when the profile is on, so the default report is unchanged
+            p["score_trace"]["applicability"] = applicability.pair_report(p)
     values = [breakdown[name]["score"] for name in applicable]
     overall = overall_from(values)
     return score_cap(pairs, overall)["score"], breakdown
@@ -425,20 +589,20 @@ def enforce_severity(explanation, names):
     grade = explanation.get("severity")
     if grade not in GRADED:
         if grade == "None":
-            explanation.setdefault("severity_rule", "None: " + SEVERITY_RULEBOOK["None"])
+            explanation.setdefault("severity_rule", "None: " + severity_rulebook()["None"])
         return
     issues = explanation.get("highlighted_inconsistencies") or []
     edits = [item for item in explanation.get("recommendations") or [] if item.get("original_sentence")]
     if not issues and not edits:
         explanation.update(severity="None", failed_dimension="none", also_failed={}, recommendations=[], reference_list=[],
-                           severity_rule="None (the AI gave a grade but quoted nothing from the paper). " + SEVERITY_RULEBOOK["None"])
+                           severity_rule="None (the AI gave a grade but quoted nothing from the paper). " + severity_rulebook()["None"])
         return
     quoted = {item.get("section") for item in issues} | {item.get("section") for item in explanation.get("reference_list") or []}
     if grade == "Critical" and not set(names) <= quoted:
         explanation["severity"] = "Moderate"
-        explanation["severity_rule"] = "Moderate (lowered from Critical: only one section was quoted). " + SEVERITY_RULEBOOK["Moderate"]
+        explanation["severity_rule"] = "Moderate (lowered from Critical: only one section was quoted). " + severity_rulebook()["Moderate"]
         return
-    explanation["severity_rule"] = f"{grade}: " + SEVERITY_RULEBOOK[grade]
+    explanation["severity_rule"] = f"{grade}: " + severity_rulebook()[grade]
 
 
 def scoring_summary(flow, breakdown, review_status=None):
@@ -459,6 +623,14 @@ def scoring_summary(flow, breakdown, review_status=None):
         limitations.append(f"{dropped} AI {'suggestion was' if dropped == 1 else 'suggestions were'} left out because "
                            f"{'it does not fit' if dropped == 1 else 'they do not fit'} the quoted text (the sentence is not in the "
                            "section, or the suggestion asks for something outside the text).")
+    reused = (review_status or {}).get("reused_pair_answers")
+    if reused:
+        limitations.append(f"{reused} pair {'answer was' if reused == 1 else 'answers were'} reused from an earlier scan of the same text.")
+    saved = (review_status or {}).get("reused_whole_paper_answers")
+    if saved:
+        limitations.append(f"The whole-paper check reused {saved} saved {'answer' if saved == 1 else 'answers'} from an earlier scan of the same text.")
+    if (review_status or {}).get("objective_check") == "failed":
+        limitations.append("The check that every objective is answered could not finish, so a missing answer may not be shown. Scan again.")
     unverified = (review_status or {}).get("unverified") or 0
     if unverified:
         limitations.append(f"{unverified} possible {'problem was' if unverified == 1 else 'problems were'} not counted because the AI "
@@ -472,7 +644,7 @@ def scoring_summary(flow, breakdown, review_status=None):
     if no_score:
         cap = dict(cap, note="No score: no part of the paper could be compared and scored.")
         limitations.append("No score: no part of the paper could be compared and scored, for example because every section was too short.")
-    return {"scoring_version": SCORING_VERSION, "no_score": no_score, "severity_rulebook": SEVERITY_RULEBOOK, "check_rules": CHECK_RULES,
+    return {"scoring_version": SCORING_VERSION, "no_score": no_score, "severity_rulebook": severity_rulebook(), "check_rules": check_rules_for_report(),
             "check_statuses": CHECK_STATUSES, "status_counts": dict(statuses), "grouped_checks": grouped,
             "not_applicable_categories": na, "limitations": limitations,
             "score_cap": cap,
@@ -1151,7 +1323,7 @@ def apply_words_digits_conflicts(flow, sections):
             if words[:1].isupper():
                 fixed = sentence.replace(words, number_to_words(digits_value).capitalize(), 1)
             explanation["highlighted_inconsistencies"].append({
-                "section": section["name"], "quote": sentence, "what": "A number is written two different ways",
+                "section": section["name"], "quote": sentence, "what": "A number is written two different ways", "within": True,
                 "why": f'The words say {value:,} ("{words}") but the digits say {digits}.'})
             explanation["recommendations"].append({
                 "section": section["name"], "original_sentence": sentence, "recommended_revision": fixed, "kind": "edit",
@@ -1379,6 +1551,7 @@ def apply_nonsignificant_claim_conflicts(flow, sections):
             p_text = _P_VALUE_RE.search(sentence).group(0)
             explanation["highlighted_inconsistencies"].append({
                 "section": section["name"], "quote": sentence, "what": "A result that is not significant is read as a relationship",
+                "within": True,
                 "why": f"The result has {p_text}, above 0.05, so the data show no relationship, but the sentence explains it as one.",
                 "source": "p-value check"})
             explanation["recommendations"].append({
@@ -1403,7 +1576,7 @@ def apply_significance_conflicts(flow, sections):
             if any(item.get("quote") == sentence for item in explanation["highlighted_inconsistencies"]):
                 continue
             explanation["highlighted_inconsistencies"].append({
-                "section": section["name"], "quote": sentence, "what": "A result above p = 0.05 is called significant",
+                "section": section["name"], "quote": sentence, "what": "A result above p = 0.05 is called significant", "within": True,
                 "why": f"The sentence calls the results significant, but it reports {p_text}, which is above the 0.05 level."})
             explanation["recommendations"].append({
                 "section": section["name"], "original_sentence": sentence, "recommended_revision": revision, "kind": "edit",
@@ -1442,6 +1615,9 @@ def apply_objective_conflicts(flow, sections, roles, general):
         explanation["highlighted_inconsistencies"].append({
             "section": aim["section"], "quote": aim["quote"], "what": f"{label} is never answered",
             "why": f'{label} is about "{aim["text"]}", but {where} never report it.', "source": "objective trace"})
+        from services import scoring_profiles
+        if scoring_profiles.enabled("proof_v1"):   # candidate profile, OFF by default: for something missing, say where it was looked for
+            explanation["highlighted_inconsistencies"][-1]["searched"] = result["sections"]["results"] + result["sections"]["conclusion"]
         explanation["recommendations"].append({
             "section": aim["section"], "original_sentence": aim["quote"], "kind": "note",
             "recommended_revision": f'Report what the study found about "{aim["text"]}" in the Results and answer it in the Conclusion, '
@@ -1500,7 +1676,8 @@ def apply_missing_part_conflicts(flow, sections, roles):
             continue
         explanation = pair["explanation"] or _empty_explanation()
         explanation["highlighted_inconsistencies"].append({"section": sections[index]["name"], "quote": quote, "what": what,
-                                                           "why": why + HEADING_HINT, "source": "missing part"})
+                                                           "why": why + HEADING_HINT, "source": "missing part",
+                                                           "searched": [s["name"] for s in sections]})
         explanation["recommendations"].append({
             "section": sections[index]["name"], "original_sentence": quote, "kind": "note", "recommended_revision": fix,
             "issue": why, "action": fix, "category": category,
@@ -1718,6 +1895,12 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
         await asyncio.gather(*(review_batch(group) for _, group in batches), return_exceptions=True)  # one bad batch never cancels the rest
         # Pairs a batch left out (or whose batch failed) get a review of their own, so nothing is skipped silently.
         missing = [pair for pair in to_explain if pair["explanation"] is None]   # required reviews are never cut by the request budget
+        from services import scoring_profiles
+        if scoring_profiles.enabled("evidence_v1") and len(missing) > REBATCH_SIZE and not gemini.quota_blocked():   # smaller batches first: one request per pair is the last resort
+            groups = [missing[start:start + REBATCH_SIZE] for start in range(0, len(missing), REBATCH_SIZE)]
+            gemini.expect_calls(len(groups))
+            await asyncio.gather(*(review_batch(group) for group in groups), return_exceptions=True)
+            missing = [pair for pair in to_explain if pair["explanation"] is None]
         if missing:
             gemini.expect_calls(len(missing))
             await asyncio.gather(*(explain(pair) for pair in missing), return_exceptions=True)
@@ -1742,6 +1925,11 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
         # Remember what was just decided, linking sentences included, for the next scan of the same text.
         decided = [pair for pair in to_explain if pair["explanation"] and pair in to_review]
         await VerdictCache.save_many({keys[pair["order"]]: pair["explanation"] for pair in decided})
+        from services import scoring_profiles
+        if scoring_profiles.enabled("evidence_v1"):   # candidate profile, OFF by default: the AI's findings, before the fixed rules
+            from services import evidence
+            for pair in flow:
+                await evidence.screen_review(pair, sections, roles or {})
         apply_figure_conflicts(flow, sections)
         apply_stat_conflicts(flow, sections)
         # The effect claim first: it needs the one pair that holds both the claim and the methods, while a number written two ways
@@ -1750,8 +1938,17 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
         apply_words_digits_conflicts(flow, sections)      # "one thousand ninety-three (1,081)": inside one section
         apply_significance_conflicts(flow, sections)      # "significantly correlated ... (p = 0.088)": inside one section
         apply_nonsignificant_claim_conflicts(flow, sections)   # "(p = 0.448), suggesting ... a small inverse link"
+        from services import scoring_profiles
+        if scoring_profiles.enabled("numbers_v2"):   # candidate profile, OFF by default
+            from services import numbers_v2
+            numbers_v2.apply_numbers_v2(flow, sections, roles)
         from services.v7_explain import PAPER_OBJECTIVE
-        apply_objective_conflicts(flow, sections, roles, PAPER_OBJECTIVE.get())   # an objective the paper never answers
+        if not scoring_profiles.enabled("coverage_v1"):   # it uses the meaning-based objective check instead of matching words
+            apply_objective_conflicts(flow, sections, roles, PAPER_OBJECTIVE.get())   # an objective the paper never answers
+        objective_status = None
+        if scoring_profiles.enabled("evidence_v1"):
+            from services import objective_check
+            objective_status = await objective_check.apply(flow, sections, roles or {})
         if whole_paper_scanned:
             apply_missing_part_conflicts(flow, sections, roles)   # results reported with no Methodology, or never concluded
         # Always run (one request): without it a pair rated very low that the AI cleared is scored from its rating alone and shows as
@@ -1761,6 +1958,16 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
         whole_paper = {}   # filled with how much of the paper the whole-paper check really covered
         await full_check.apply_full_check(flow, sections, roles, prepared=full_check_task, status=whole_paper)
         full_check_task = None
+        if scoring_profiles.enabled("evidence_v1"):
+            evidence.hold_unjustified(flow, sections, roles or {})
+        area_review = None
+        if scoring_profiles.enabled("coverage_v1"):
+            from services import coverage
+            area_review = await coverage.review(flow, sections, roles or {})
+        revision_outcome = None
+        if scoring_profiles.enabled("revisions_v1"):
+            from services import revision
+            revision_outcome = await revision.reconcile(flow, sections)
         for pair in flow:
             overall = pair["scores"]["overall_coherence"]
             if overall is None:
@@ -1772,6 +1979,12 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
             # The AI review is the judge: its grade stands (strict rules: only a contradiction it can quote is an issue).
             pair["severity"] = explanation["severity"] if explanation else ("None" if overall >= RECOMMENDATION_THRESHOLD else None)
             pair["failed_dimension"] = explanation["failed_dimension"] if explanation else ("none" if overall >= RECOMMENDATION_THRESHOLD else None)
+            if pair["failed_dimension"] == "numeric_consistency":   # the quoted lines hold figures (v7_explain), so the area applies
+                pair["numeric_applicable"] = True
+        held = None
+        if scoring_profiles.enabled("proof_v1"):   # candidate profile, OFF by default: nothing is charged that cannot be shown
+            from services import proof_gate
+            held = proof_gate.apply(flow, sections, roles or {})
         findings, recommendations = flatten_explanations(flow, sections)
         scored = [p for p in flow if p["pair_score"] is not None and not p.get("found_by_full_check")]   # model-rated pairs only
         unreviewed = sum(1 for p in flow if p["scores"]["overall_coherence"] is not None and p["severity"] is None)
@@ -1796,6 +2009,16 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
         unverified = [{"pair_order": p["order"], "section_a": p["section_a"], "section_b": p["section_b"], **item}
                       for p in flow for item in ((p["explanation"] or {}).get("unverified") or [])]
         review_status["unverified"] = len(unverified)
+        from services import scoring_profiles
+        if scoring_profiles.enabled("evidence_v1"):   # candidate profile, OFF by default: say what was reused or never answered
+            review_status.update(reused_pair_answers=len(to_explain) - len(to_review), objective_check=objective_status,
+                                 reused_whole_paper_answers=whole_paper.get("reused", 0), unreviewed_left_out=True)
+        if area_review is not None:
+            review_status["area_review"] = area_review
+        if held is not None:
+            review_status.update(held)
+        if revision_outcome is not None:
+            review_status["revision"] = revision_outcome
         if unreviewed and gemini.rate_limited():
             review_status.update(reason="rate_limited", message="Some AI reviews could not finish. This score is provisional; try scanning again later.")
         with gemini.purpose("summary"):

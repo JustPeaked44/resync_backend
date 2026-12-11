@@ -12,6 +12,8 @@ import logging
 import time
 import httpx
 
+from services import scoring_profiles
+
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
 RATE_WINDOW_SECONDS = 60.0
 # A single Gemini call never waits longer than this in total across limiter waits and retry delays.
@@ -19,6 +21,8 @@ RETRY_CAP_SECONDS = 180.0
 BUSY_MESSAGE = "The AI is busy right now, so your scan may take a little longer than usual."
 QUOTA_RECHECK_SECONDS = 600
 TRANSPORT_ATTEMPTS = 3  # a dropped connection or timeout is retried this many times in all
+SERVER_ATTEMPTS = 4   # a 500, 502, 503 or 504 is tried this many times in all (design choice)
+SERVER_BACKOFF = 2.0   # seconds before the first retry of a server error, doubled each time (design choice)
 
 
 class GeminiQuotaExhausted(Exception):
@@ -289,6 +293,8 @@ def _retry_delay(response):
 
 
 def _is_retryable(response):
+    if scoring_profiles.enabled("evidence_v1") and response.status_code in (500, 502, 503, 504):   # candidate profile, OFF by default
+        return True
     return response.status_code == 429 or (response.status_code == 503 and "overloaded" in response.text.lower())
 
 
@@ -320,6 +326,7 @@ async def post_gemini_with_retry(payload):
     spent = 0.0
     response = None
     transport_failures = 0
+    server_failures = 0
     retry_key = None
     try:
         while True:
@@ -336,8 +343,10 @@ async def post_gemini_with_retry(payload):
             _requests[scan_context.get()][request_purpose.get()] += 1
             try:
                 response = await _send(payload, key)
-            except httpx.TransportError:  # timeout or dropped connection
+            except httpx.TransportError as problem:  # timeout or dropped connection
                 transport_failures += 1
+                logging.getLogger("resync.gemini").warning("Gemini request failed (%s), attempt %d, for %s",
+                                                           type(problem).__name__, transport_failures, request_purpose.get())
                 if transport_failures >= TRANSPORT_ATTEMPTS:
                     raise
                 await LIMITER.pause(scan_id, 2.0 * transport_failures)
@@ -361,6 +370,11 @@ async def post_gemini_with_retry(payload):
                 return response
             logging.getLogger("resync.gemini").warning("Gemini returned %s", response.status_code)
             delay = _retry_delay(response) or max(1.0, LIMITER.seconds_until_slot(key))
+            if response.status_code >= 500 and scoring_profiles.enabled("evidence_v1"):   # a busy or failing server: a few attempts with growing pauses, then give the failure back
+                server_failures += 1
+                if server_failures >= SERVER_ATTEMPTS:
+                    break
+                delay = max(delay, SERVER_BACKOFF * 2 ** (server_failures - 1))
             if spent + delay > RETRY_CAP_SECONDS:
                 break
             await LIMITER.pause(scan_id, delay)

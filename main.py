@@ -665,6 +665,8 @@ class ScanResponse(BaseModel):
     rescan_unchanged: bool = False  # this exact text was scanned before: nothing in the manuscript has changed since
     structure_note: Optional[str] = None  # set when the paper had no usual headings, so the report can say how it was split
     selected_sections: Optional[List[str]] = Field(default=None, exclude_if=lambda value: value is None)  # set only when the person chose which sections to scan (services/section_selection.py)
+    # Profile revisions_v1: what became of the previous version's findings (services/revision.py).
+    revision: Optional[Dict[str, Any]] = Field(default=None, exclude_if=lambda value: value is None)
     pairing: Optional[Dict[str, Any]] = Field(default=None, exclude_if=lambda value: value is None)  # the pairing rules, the sections left out and the pairs not compared (services/pairing.py)
     # The scoring rules used (severity rulebook, check rules and statuses), the status counts and what the score could not cover.
     scoring: Optional[Dict[str, Any]] = Field(default=None, exclude_if=lambda value: value is None)
@@ -913,6 +915,7 @@ async def _execute_scan_pipeline(
     sections, excluded_sections = comparable_sections_report(parsed_sections, section_order, section_roles)
     # The person's choice of sections is applied here, once: everything below (objective detection, pairs, the model, the AI
     # review, the score, recommendations, preview and citation audit) only sees the chosen sections (services/section_selection.py).
+    comparable_names = [section["name"] for section in sections]   # before the person's choice, to say what was not scanned
     sections, excluded_sections, selection_info = section_selection.apply_selection(sections, excluded_sections, req.selected_sections, section_roles)
     if selection_info["active"] and len(sections) < section_selection.MIN_SECTIONS:
         logger.info("Scan %s refused: %s of the selected sections can be compared", analysis_run_id, len(sections))
@@ -925,9 +928,27 @@ async def _execute_scan_pipeline(
     from services import objectives as _objectives
     from services import objective_trace as _objective_trace
     from services import v7_explain as _v7_explain
+    from services import scoring_profiles as _profiles
+    all_sections = sections                                   # the preview shows the paper as written
+    if _profiles.enabled("evidence_v1"):                     # candidate profile, OFF by default: screen steps are not compared
+        from services import evidence as _evidence
+        sections, section_roles = _evidence.review_sections(sections, section_roles)
+    if _profiles.enabled("understanding_v1"):                # candidate profile, OFF by default: read what each part is first
+        from services import understanding as _understanding
+        sections, section_roles = await _understanding.classify(sections, section_roles)
     objective_info = _objectives.with_objective_role(sections, section_roles)
     section_roles, paper_objective = objective_info["roles"], objective_info["objective"]
+    if _profiles.enabled("proof_v1"):   # candidate profile, OFF by default: a proposed action plan is not the study's objectives
+        from services import proof_gate as _proof_gate
+        section_roles = _proof_gate.plan_roles(sections, section_roles)
+        sections = [{**s, "role": section_roles[s["name"]]} if section_roles.get(s["name"]) and s.get("role") else s for s in sections]
     _v7_explain.PAPER_OBJECTIVE.set(paper_objective)
+    _v7_explain.SECTION_ROLES.set(dict(section_roles))   # profile applicability_v1: each review is told what relates its two parts
+    previous_report = None
+    if _profiles.enabled("revisions_v1"):                    # candidate profile, OFF by default: is this a revised version?
+        from services import revision as _revision
+        previous_report = await _revision.find_previous(DatabasePersistenceService.get_client(), req.user_id, analysis_run_id, all_sections)
+        _revision.PREVIOUS.set((previous_report, all_sections) if previous_report else None)
     pair_choices = pairing.resolve_overrides(req.pair_overrides, sections)
     if selection_info["active"] and pairing.pairable_sections(sections, section_roles) < section_selection.MIN_SECTIONS:
         # only sections whose roles must agree are compared, so two chosen sections can still have nothing to be compared with
@@ -972,10 +993,29 @@ async def _execute_scan_pipeline(
     dimensions, dimension_weights = model_averages(manuscript_flow)
     overall_score, breakdown = manuscript_score(manuscript_flow)
     pairing_info = pairing.pairing_summary(manuscript_flow, sections, section_roles, excluded_sections, pair_choices)
+    if selection_info["partial"]:
+        # a count only: nothing about an unchosen section is named in a report
+        pairing_info["sections_not_scanned_count"] = len(comparable_names) - len(selection_info["scanned"])
     pairing_info["general_objective"] = paper_objective and {key: paper_objective[key] for key in ("section", "sentence") if key in paper_objective}
     # Every stated aim and where it was found (Methodology, Results/Discussion, Conclusion): the basis of the objective check.
     pairing_info["objective_trace"] = _objective_trace.public_trace(_objective_trace.trace(sections, section_roles, paper_objective))
-    scoring_info = scoring_summary(manuscript_flow, breakdown, (ai_synthesis or {}).get("review_status"))
+    review_status = (ai_synthesis or {}).get("review_status")
+    no_verified_score = False
+    if _profiles.enabled("coverage_v1"):                     # candidate profile, OFF by default: a number and a state per area
+        from services import coverage as _coverage
+        breakdown, verified_overall = _coverage.finalize(breakdown, manuscript_flow, review_status)
+        no_verified_score, overall_score = verified_overall is None, verified_overall or 0.0
+    if _profiles.enabled("understanding_v1"):
+        from services import understanding as _understanding
+        _understanding.why_it_matters(recommendations)
+    revision_record = None
+    outcome = (review_status or {}).pop("revision", None)
+    if outcome is not None and previous_report:
+        from services import revision as _revision
+        revision_record = _revision.record(outcome, previous_report, overall_score, breakdown)
+    scoring_info = scoring_summary(manuscript_flow, breakdown, review_status)
+    if no_verified_score:
+        scoring_info["no_score"] = True
 
     # ------------------------------------------------------------------
     # Step 5 – Citation Audit (result of the task started above)
@@ -1013,7 +1053,7 @@ async def _execute_scan_pipeline(
     }
 
     scan_progress.mark(analysis_run_id, "saving")
-    preview_sections = manuscript_preview_sections(sections, parse_result)
+    preview_sections = manuscript_preview_sections(all_sections, parse_result)
     locate_recommendations(recommendations, preview_sections)   # paragraph numbers in the text the reader sees
     result = ScanResponse(
         status="completed",
@@ -1026,6 +1066,7 @@ async def _execute_scan_pipeline(
         overall_coherence_score=overall_score,
         sections_analyzed=[section["name"] for section in sections],
         selected_sections=selection_info["selected"],
+        revision=revision_record,
         manuscript_sections=preview_sections,
         access={"unlocked": False, "unlock_cost": 1, "locked_counts": {
             "sections": max(0, len(sections) - 1),
@@ -1740,7 +1781,7 @@ async def _apply_pair_overrides(pairs: List[Dict[str, Any]], sections: List[Dict
     async def rate(i: int, j: int) -> Optional[Dict[str, Any]]:
         first, second = sections[i], sections[j]
         async with limit:
-            result = await asyncio.to_thread(ml_client.analyze_v7, [{"name": first["name"], "text": pairing.head_window(first["text"]), "role": None},
+            result = await asyncio.to_thread(ml_client.analyze_v7, [{"name": first["name"], "text": first["text"] if pairing.skim_enabled() else pairing.head_window(first["text"]), "role": None},
                                                                     {"name": second["name"], "text": second["text"], "role": None}])
         rated = (result.get("pairs") or [None])[0]
         if not rated or not rated.get("scores"):
@@ -2158,6 +2199,8 @@ class OutlineResponse(BaseModel):
     sections: List[OutlineSection]
     # The names a scan can be limited to (selected_sections), in reading order: the sections it compares, and the reference list.
     scan_sections: List[str] = []
+    # Profile understanding_v1 only: the sections the template keeps, matched by meaning. Absent: the client matches by name.
+    template_sections: Optional[List[str]] = Field(default=None, exclude_if=lambda value: value is None)
     excerpt: List[str]
     looks_like_paper: bool = True
     paper_problem: Optional[str] = None
@@ -2267,6 +2310,10 @@ async def manuscript_outline(
     scan_found, scan_left_out = comparable_sections_report(
         scan_parsed["parsed_sections"], scan_parsed.get("section_order", list(scan_parsed["parsed_sections"])), scan_roles)
     response.scan_sections = section_selection.scannable_names(scan_found, scan_left_out, scan_roles)
+    from services import scoring_profiles as _outline_profiles
+    if headings and _outline_profiles.enabled("understanding_v1"):
+        from services import understanding as _understanding
+        response.template_sections = _understanding.template_sections(headings, response.scan_sections, scan_roles) or None
     paper = check_research_paper(raw_text, parsed)
     problem = await document_problem(data, raw_text, paper["ok"]) or template_problem(raw_text, headings)
     response.looks_like_paper = paper["ok"] and not problem

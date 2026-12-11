@@ -1,0 +1,696 @@
+{
+ "note": "Clean synthetic papers (invented text, consistent numbers, three different layouts) for measuring false alarms. Model scores are fixed by hand: some heads are below 0.5 on purpose.",
+ "papers": [
+  {
+   "title": "A survey, IMRaD",
+   "sections": [
+    {
+     "name": "abstract",
+     "text": "This study describes a reading programme given to 120 respondents from two schools. Of the respondents, 60% were female and 40% were male. After the programme 65% of the respondents read every week. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start.",
+     "role": "abstract"
+    },
+    {
+     "name": "introduction",
+     "text": "Reading at home is falling in many schools and teachers want to know whether a short programme helps. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start.",
+     "role": "introduction"
+    },
+    {
+     "name": "objectives",
+     "text": "The objective is to determine how many respondents read every week after the reading programme. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start.",
+     "role": "objectives"
+    },
+    {
+     "name": "review of literature",
+     "text": "Earlier work (Santos, 2018) found that short programmes can help, but the samples were small. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start.",
+     "role": "literature"
+    },
+    {
+     "name": "methodology",
+     "text": "A survey was given to 120 respondents in two schools. The respondents answered a 20-item questionnaire in class. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start.",
+     "role": "methodology"
+    },
+    {
+     "name": "results",
+     "text": "All 120 respondents returned the questionnaire. Of the respondents, 72 were female and 48 were male. After the programme 65% of the respondents read every week. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start.",
+     "role": "results"
+    },
+    {
+     "name": "discussion",
+     "text": "The finding that 65% of the respondents read every week matches the aim of the programme and the earlier studies. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start.",
+     "role": "discussion"
+    },
+    {
+     "name": "conclusion",
+     "text": "The programme helped: 65% of the respondents read every week, from a survey of 120 respondents. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start.",
+     "role": "conclusion"
+    }
+   ],
+   "model_scores": {
+    "0|1": {
+     "objectives_alignment": 0.63,
+     "methodology_fit": 0.65,
+     "numeric_consistency": 0.71,
+     "claim_support": 0.61,
+     "overall_coherence": 0.63,
+     "pair_weight": 0.5
+    },
+    "0|2": {
+     "objectives_alignment": 0.84,
+     "methodology_fit": 0.86,
+     "numeric_consistency": 0.96,
+     "claim_support": 0.82,
+     "overall_coherence": 0.84,
+     "pair_weight": 0.5
+    },
+    "0|3": {
+     "objectives_alignment": 0.42,
+     "methodology_fit": 0.44,
+     "numeric_consistency": 0.42,
+     "claim_support": 0.4,
+     "overall_coherence": 0.42,
+     "pair_weight": 0.5
+    },
+    "0|4": {
+     "objectives_alignment": 0.63,
+     "methodology_fit": 0.65,
+     "numeric_consistency": 0.67,
+     "claim_support": 0.61,
+     "overall_coherence": 0.63,
+     "pair_weight": 0.5
+    },
+    "0|5": {
+     "objectives_alignment": 0.84,
+     "methodology_fit": 0.86,
+     "numeric_consistency": 0.92,
+     "claim_support": 0.82,
+     "overall_coherence": 0.84,
+     "pair_weight": 0.5
+    },
+    "0|6": {
+     "objectives_alignment": 0.42,
+     "methodology_fit": 0.44,
+     "numeric_consistency": 0.54,
+     "claim_support": 0.4,
+     "overall_coherence": 0.42,
+     "pair_weight": 0.5
+    },
+    "0|7": {
+     "objectives_alignment": 0.63,
+     "methodology_fit": 0.65,
+     "numeric_consistency": 0.63,
+     "claim_support": 0.61,
+     "overall_coherence": 0.63,
+     "pair_weight": 0.5
+    },
+    "1|2": {
+     "objectives_alignment": 0.56,
+     "methodology_fit": 0.58,
+     "numeric_consistency": 0.56,
+     "claim_support": 0.54,
+     "overall_coherence": 0.56,
+     "pair_weight": 0.5
+    },
+    "1|3": {
+     "objectives_alignment": 0.77,
+     "methodology_fit": 0.79,
+     "numeric_consistency": 0.81,
+     "claim_support": 0.75,
+     "overall_coherence": 0.77,
+     "pair_weight": 0.5
+    },
+    "1|4": {
+     "objectives_alignment": 0.35,
+     "methodology_fit": 0.37,
+     "numeric_consistency": 0.43,
+     "claim_support": 0.33,
+     "overall_coherence": 0.35,
+     "pair_weight": 0.5
+    },
+    "1|5": {
+     "objectives_alignment": 0.56,
+     "methodology_fit": 0.58,
+     "numeric_consistency": 0.68,
+     "claim_support": 0.54,
+     "overall_coherence": 0.56,
+     "pair_weight": 0.5
+    },
+    "1|6": {
+     "objectives_alignment": 0.77,
+     "methodology_fit": 0.79,
+     "numeric_consistency": 0.77,
+     "claim_support": 0.75,
+     "overall_coherence": 0.77,
+     "pair_weight": 0.5
+    },
+    "1|7": {
+     "objectives_alignment": 0.35,
+     "methodology_fit": 0.37,
+     "numeric_consistency": 0.39,
+     "claim_support": 0.33,
+     "overall_coherence": 0.35,
+     "pair_weight": 0.5
+    },
+    "2|3": {
+     "objectives_alignment": 0.49,
+     "methodology_fit": 0.51,
+     "numeric_consistency": 0.57,
+     "claim_support": 0.47,
+     "overall_coherence": 0.49,
+     "pair_weight": 0.5
+    },
+    "2|4": {
+     "objectives_alignment": 0.7,
+     "methodology_fit": 0.72,
+     "numeric_consistency": 0.82,
+     "claim_support": 0.68,
+     "overall_coherence": 0.7,
+     "pair_weight": 0.5
+    },
+    "2|5": {
+     "objectives_alignment": 0.91,
+     "methodology_fit": 0.93,
+     "numeric_consistency": 0.91,
+     "claim_support": 0.89,
+     "overall_coherence": 0.91,
+     "pair_weight": 0.5
+    },
+    "2|6": {
+     "objectives_alignment": 0.49,
+     "methodology_fit": 0.51,
+     "numeric_consistency": 0.53,
+     "claim_support": 0.47,
+     "overall_coherence": 0.49,
+     "pair_weight": 0.5
+    },
+    "2|7": {
+     "objectives_alignment": 0.7,
+     "methodology_fit": 0.72,
+     "numeric_consistency": 0.78,
+     "claim_support": 0.68,
+     "overall_coherence": 0.7,
+     "pair_weight": 0.5
+    },
+    "3|4": {
+     "objectives_alignment": 0.42,
+     "methodology_fit": 0.44,
+     "numeric_consistency": 0.42,
+     "claim_support": 0.4,
+     "overall_coherence": 0.42,
+     "pair_weight": 0.5
+    },
+    "3|5": {
+     "objectives_alignment": 0.63,
+     "methodology_fit": 0.65,
+     "numeric_consistency": 0.67,
+     "claim_support": 0.61,
+     "overall_coherence": 0.63,
+     "pair_weight": 0.5
+    },
+    "3|6": {
+     "objectives_alignment": 0.84,
+     "methodology_fit": 0.86,
+     "numeric_consistency": 0.92,
+     "claim_support": 0.82,
+     "overall_coherence": 0.84,
+     "pair_weight": 0.5
+    },
+    "3|7": {
+     "objectives_alignment": 0.42,
+     "methodology_fit": 0.44,
+     "numeric_consistency": 0.54,
+     "claim_support": 0.4,
+     "overall_coherence": 0.42,
+     "pair_weight": 0.5
+    },
+    "4|5": {
+     "objectives_alignment": 0.35,
+     "methodology_fit": 0.37,
+     "numeric_consistency": 0.43,
+     "claim_support": 0.33,
+     "overall_coherence": 0.35,
+     "pair_weight": 0.5
+    },
+    "4|6": {
+     "objectives_alignment": 0.56,
+     "methodology_fit": 0.58,
+     "numeric_consistency": 0.68,
+     "claim_support": 0.54,
+     "overall_coherence": 0.56,
+     "pair_weight": 0.5
+    },
+    "4|7": {
+     "objectives_alignment": 0.77,
+     "methodology_fit": 0.79,
+     "numeric_consistency": 0.77,
+     "claim_support": 0.75,
+     "overall_coherence": 0.77,
+     "pair_weight": 0.5
+    },
+    "5|6": {
+     "objectives_alignment": 0.91,
+     "methodology_fit": 0.93,
+     "numeric_consistency": 0.91,
+     "claim_support": 0.89,
+     "overall_coherence": 0.91,
+     "pair_weight": 0.5
+    },
+    "5|7": {
+     "objectives_alignment": 0.49,
+     "methodology_fit": 0.51,
+     "numeric_consistency": 0.53,
+     "claim_support": 0.47,
+     "overall_coherence": 0.49,
+     "pair_weight": 0.5
+    },
+    "6|7": {
+     "objectives_alignment": 0.84,
+     "methodology_fit": 0.86,
+     "numeric_consistency": 0.92,
+     "claim_support": 0.82,
+     "overall_coherence": 0.84,
+     "pair_weight": 0.5
+    }
+   }
+  },
+  {
+   "title": "B thesis chapters",
+   "sections": [
+    {
+     "name": "chapter 1 introduction",
+     "text": "This research looks at how teachers plan lessons with a shared online template. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start.",
+     "role": "introduction"
+    },
+    {
+     "name": "objectives of the study",
+     "text": "The study aims to describe how the 45 teachers use the template and what they find hard about it. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start.",
+     "role": "objectives"
+    },
+    {
+     "name": "related literature",
+     "text": "Lesson planning tools have been studied widely (Cruz & Lim, 2020), mostly in large districts. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start.",
+     "role": "literature"
+    },
+    {
+     "name": "research design",
+     "text": "A mixed design was used with N = 45 teachers drawn from one division. A pilot with 12 teachers tested the questionnaire first. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start.",
+     "role": "methodology"
+    },
+    {
+     "name": "findings",
+     "text": "All 45 teachers answered. Of the 45 teachers, 71% said the template saves time and 29% said it does not. Twelve teachers joined the pilot. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start.",
+     "role": "results"
+    },
+    {
+     "name": "conclusions",
+     "text": "The study shows that 71% of the teachers find the template saves time, among the 45 teachers who answered. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start.",
+     "role": "conclusion"
+    },
+    {
+     "name": "recommendations",
+     "text": "Schools should keep the template and offer short training. Training should reach all 45 teachers. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start.",
+     "role": "recommendations"
+    }
+   ],
+   "model_scores": {
+    "0|1": {
+     "objectives_alignment": 0.7,
+     "methodology_fit": 0.72,
+     "numeric_consistency": 0.82,
+     "claim_support": 0.68,
+     "overall_coherence": 0.7,
+     "pair_weight": 0.5
+    },
+    "0|2": {
+     "objectives_alignment": 0.91,
+     "methodology_fit": 0.93,
+     "numeric_consistency": 0.91,
+     "claim_support": 0.89,
+     "overall_coherence": 0.91,
+     "pair_weight": 0.5
+    },
+    "0|3": {
+     "objectives_alignment": 0.49,
+     "methodology_fit": 0.51,
+     "numeric_consistency": 0.53,
+     "claim_support": 0.47,
+     "overall_coherence": 0.49,
+     "pair_weight": 0.5
+    },
+    "0|4": {
+     "objectives_alignment": 0.7,
+     "methodology_fit": 0.72,
+     "numeric_consistency": 0.78,
+     "claim_support": 0.68,
+     "overall_coherence": 0.7,
+     "pair_weight": 0.5
+    },
+    "0|5": {
+     "objectives_alignment": 0.91,
+     "methodology_fit": 0.93,
+     "numeric_consistency": 0.99,
+     "claim_support": 0.89,
+     "overall_coherence": 0.91,
+     "pair_weight": 0.5
+    },
+    "0|6": {
+     "objectives_alignment": 0.49,
+     "methodology_fit": 0.51,
+     "numeric_consistency": 0.49,
+     "claim_support": 0.47,
+     "overall_coherence": 0.49,
+     "pair_weight": 0.5
+    },
+    "1|2": {
+     "objectives_alignment": 0.63,
+     "methodology_fit": 0.65,
+     "numeric_consistency": 0.67,
+     "claim_support": 0.61,
+     "overall_coherence": 0.63,
+     "pair_weight": 0.5
+    },
+    "1|3": {
+     "objectives_alignment": 0.84,
+     "methodology_fit": 0.86,
+     "numeric_consistency": 0.92,
+     "claim_support": 0.82,
+     "overall_coherence": 0.84,
+     "pair_weight": 0.5
+    },
+    "1|4": {
+     "objectives_alignment": 0.42,
+     "methodology_fit": 0.44,
+     "numeric_consistency": 0.54,
+     "claim_support": 0.4,
+     "overall_coherence": 0.42,
+     "pair_weight": 0.5
+    },
+    "1|5": {
+     "objectives_alignment": 0.63,
+     "methodology_fit": 0.65,
+     "numeric_consistency": 0.63,
+     "claim_support": 0.61,
+     "overall_coherence": 0.63,
+     "pair_weight": 0.5
+    },
+    "1|6": {
+     "objectives_alignment": 0.84,
+     "methodology_fit": 0.86,
+     "numeric_consistency": 0.88,
+     "claim_support": 0.82,
+     "overall_coherence": 0.84,
+     "pair_weight": 0.5
+    },
+    "2|3": {
+     "objectives_alignment": 0.56,
+     "methodology_fit": 0.58,
+     "numeric_consistency": 0.68,
+     "claim_support": 0.54,
+     "overall_coherence": 0.56,
+     "pair_weight": 0.5
+    },
+    "2|4": {
+     "objectives_alignment": 0.77,
+     "methodology_fit": 0.79,
+     "numeric_consistency": 0.77,
+     "claim_support": 0.75,
+     "overall_coherence": 0.77,
+     "pair_weight": 0.5
+    },
+    "2|5": {
+     "objectives_alignment": 0.35,
+     "methodology_fit": 0.37,
+     "numeric_consistency": 0.39,
+     "claim_support": 0.33,
+     "overall_coherence": 0.35,
+     "pair_weight": 0.5
+    },
+    "2|6": {
+     "objectives_alignment": 0.56,
+     "methodology_fit": 0.58,
+     "numeric_consistency": 0.64,
+     "claim_support": 0.54,
+     "overall_coherence": 0.56,
+     "pair_weight": 0.5
+    },
+    "3|4": {
+     "objectives_alignment": 0.49,
+     "methodology_fit": 0.51,
+     "numeric_consistency": 0.53,
+     "claim_support": 0.47,
+     "overall_coherence": 0.49,
+     "pair_weight": 0.5
+    },
+    "3|5": {
+     "objectives_alignment": 0.7,
+     "methodology_fit": 0.72,
+     "numeric_consistency": 0.78,
+     "claim_support": 0.68,
+     "overall_coherence": 0.7,
+     "pair_weight": 0.5
+    },
+    "3|6": {
+     "objectives_alignment": 0.91,
+     "methodology_fit": 0.93,
+     "numeric_consistency": 0.99,
+     "claim_support": 0.89,
+     "overall_coherence": 0.91,
+     "pair_weight": 0.5
+    },
+    "4|5": {
+     "objectives_alignment": 0.42,
+     "methodology_fit": 0.44,
+     "numeric_consistency": 0.54,
+     "claim_support": 0.4,
+     "overall_coherence": 0.42,
+     "pair_weight": 0.5
+    },
+    "4|6": {
+     "objectives_alignment": 0.63,
+     "methodology_fit": 0.65,
+     "numeric_consistency": 0.63,
+     "claim_support": 0.61,
+     "overall_coherence": 0.63,
+     "pair_weight": 0.5
+    },
+    "5|6": {
+     "objectives_alignment": 0.35,
+     "methodology_fit": 0.37,
+     "numeric_consistency": 0.39,
+     "claim_support": 0.33,
+     "overall_coherence": 0.35,
+     "pair_weight": 0.5
+    }
+   }
+  },
+  {
+   "title": "C qualitative",
+   "sections": [
+    {
+     "name": "abstract",
+     "text": "This qualitative study followed 12 participants through three interviews each, asking how they cope with long commutes. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start.",
+     "role": "abstract"
+    },
+    {
+     "name": "introduction",
+     "text": "Long commutes shape daily life for many workers, yet few studies listen to their own words. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start.",
+     "role": "introduction"
+    },
+    {
+     "name": "objectives",
+     "text": "The study seeks to understand how workers describe coping with the commute. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start.",
+     "role": "objectives"
+    },
+    {
+     "name": "methods",
+     "text": "The researcher interviewed 12 participants. Each interview lasted about 45 minutes and was recorded with permission. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start.",
+     "role": "methodology"
+    },
+    {
+     "name": "themes",
+     "text": "Four themes came from the 12 participants. The first theme was planning, and the second was rest. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start.",
+     "role": "results"
+    },
+    {
+     "name": "discussion",
+     "text": "The themes show that planning and rest matter to the participants, in line with earlier studies. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start.",
+     "role": "discussion"
+    },
+    {
+     "name": "conclusion",
+     "text": "The 12 participants described planning and rest as the main ways of coping with the commute. Each step was written down so that another team could follow the same path without guessing. The wording stays close to the aims set at the start.",
+     "role": "conclusion"
+    }
+   ],
+   "model_scores": {
+    "0|1": {
+     "objectives_alignment": 0.77,
+     "methodology_fit": 0.79,
+     "numeric_consistency": 0.77,
+     "claim_support": 0.75,
+     "overall_coherence": 0.77,
+     "pair_weight": 0.5
+    },
+    "0|2": {
+     "objectives_alignment": 0.35,
+     "methodology_fit": 0.37,
+     "numeric_consistency": 0.39,
+     "claim_support": 0.33,
+     "overall_coherence": 0.35,
+     "pair_weight": 0.5
+    },
+    "0|3": {
+     "objectives_alignment": 0.56,
+     "methodology_fit": 0.58,
+     "numeric_consistency": 0.64,
+     "claim_support": 0.54,
+     "overall_coherence": 0.56,
+     "pair_weight": 0.5
+    },
+    "0|4": {
+     "objectives_alignment": 0.77,
+     "methodology_fit": 0.79,
+     "numeric_consistency": 0.89,
+     "claim_support": 0.75,
+     "overall_coherence": 0.77,
+     "pair_weight": 0.5
+    },
+    "0|5": {
+     "objectives_alignment": 0.35,
+     "methodology_fit": 0.37,
+     "numeric_consistency": 0.35,
+     "claim_support": 0.33,
+     "overall_coherence": 0.35,
+     "pair_weight": 0.5
+    },
+    "0|6": {
+     "objectives_alignment": 0.56,
+     "methodology_fit": 0.58,
+     "numeric_consistency": 0.6,
+     "claim_support": 0.54,
+     "overall_coherence": 0.56,
+     "pair_weight": 0.5
+    },
+    "1|2": {
+     "objectives_alignment": 0.7,
+     "methodology_fit": 0.72,
+     "numeric_consistency": 0.78,
+     "claim_support": 0.68,
+     "overall_coherence": 0.7,
+     "pair_weight": 0.5
+    },
+    "1|3": {
+     "objectives_alignment": 0.91,
+     "methodology_fit": 0.93,
+     "numeric_consistency": 0.99,
+     "claim_support": 0.89,
+     "overall_coherence": 0.91,
+     "pair_weight": 0.5
+    },
+    "1|4": {
+     "objectives_alignment": 0.49,
+     "methodology_fit": 0.51,
+     "numeric_consistency": 0.49,
+     "claim_support": 0.47,
+     "overall_coherence": 0.49,
+     "pair_weight": 0.5
+    },
+    "1|5": {
+     "objectives_alignment": 0.7,
+     "methodology_fit": 0.72,
+     "numeric_consistency": 0.74,
+     "claim_support": 0.68,
+     "overall_coherence": 0.7,
+     "pair_weight": 0.5
+    },
+    "1|6": {
+     "objectives_alignment": 0.91,
+     "methodology_fit": 0.93,
+     "numeric_consistency": 0.99,
+     "claim_support": 0.89,
+     "overall_coherence": 0.91,
+     "pair_weight": 0.5
+    },
+    "2|3": {
+     "objectives_alignment": 0.63,
+     "methodology_fit": 0.65,
+     "numeric_consistency": 0.63,
+     "claim_support": 0.61,
+     "overall_coherence": 0.63,
+     "pair_weight": 0.5
+    },
+    "2|4": {
+     "objectives_alignment": 0.84,
+     "methodology_fit": 0.86,
+     "numeric_consistency": 0.88,
+     "claim_support": 0.82,
+     "overall_coherence": 0.84,
+     "pair_weight": 0.5
+    },
+    "2|5": {
+     "objectives_alignment": 0.42,
+     "methodology_fit": 0.44,
+     "numeric_consistency": 0.5,
+     "claim_support": 0.4,
+     "overall_coherence": 0.42,
+     "pair_weight": 0.5
+    },
+    "2|6": {
+     "objectives_alignment": 0.63,
+     "methodology_fit": 0.65,
+     "numeric_consistency": 0.75,
+     "claim_support": 0.61,
+     "overall_coherence": 0.63,
+     "pair_weight": 0.5
+    },
+    "3|4": {
+     "objectives_alignment": 0.56,
+     "methodology_fit": 0.58,
+     "numeric_consistency": 0.64,
+     "claim_support": 0.54,
+     "overall_coherence": 0.56,
+     "pair_weight": 0.5
+    },
+    "3|5": {
+     "objectives_alignment": 0.77,
+     "methodology_fit": 0.79,
+     "numeric_consistency": 0.89,
+     "claim_support": 0.75,
+     "overall_coherence": 0.77,
+     "pair_weight": 0.5
+    },
+    "3|6": {
+     "objectives_alignment": 0.35,
+     "methodology_fit": 0.37,
+     "numeric_consistency": 0.35,
+     "claim_support": 0.33,
+     "overall_coherence": 0.35,
+     "pair_weight": 0.5
+    },
+    "4|5": {
+     "objectives_alignment": 0.49,
+     "methodology_fit": 0.51,
+     "numeric_consistency": 0.49,
+     "claim_support": 0.47,
+     "overall_coherence": 0.49,
+     "pair_weight": 0.5
+    },
+    "4|6": {
+     "objectives_alignment": 0.7,
+     "methodology_fit": 0.72,
+     "numeric_consistency": 0.74,
+     "claim_support": 0.68,
+     "overall_coherence": 0.7,
+     "pair_weight": 0.5
+    },
+    "5|6": {
+     "objectives_alignment": 0.42,
+     "methodology_fit": 0.44,
+     "numeric_consistency": 0.5,
+     "claim_support": 0.4,
+     "overall_coherence": 0.42,
+     "pair_weight": 0.5
+    }
+   }
+  }
+ ]
+}

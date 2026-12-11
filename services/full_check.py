@@ -27,7 +27,7 @@ import re
 import time
 from typing import Any, Dict, List, Optional
 
-from services import gemini, v7_explain
+from services import gemini, scoring_profiles, v7_explain
 from services.verdict_cache import VerdictCache
 
 logger = logging.getLogger("resync.full_check")
@@ -73,7 +73,9 @@ Find statements from DIFFERENT sections that contradict each other or do not mat
 Do NOT report: different wording of the same idea, one statement being more detailed than another, a statement with no counterpart, or statements about different things. Also do NOT report a difference in numbers that legitimate research reasons can explain (attrition or dropouts, missing responses, exclusion criteria, a smaller group analysed than recruited); report numbers only when they are physically impossible (for example more people analysed than recruited, or parts larger than their total).
 Be strict: report a pair only when you can explain the mismatch in one clear sentence that names both. At most {max} pairs, most serious first. For each pair also name the ONE statement that should be corrected ("fix_id").
 Severity: Critical = the sections directly contradict each other; Moderate = a claim, method, goal or number does not match; Minor = a small term, figure or name differs.
-Return JSON: {{"conflicts":[{{"fact_a":"F1","fact_b":"F2","severity":"Critical|Moderate|Minor","category":"objectives|methodology|claims|numeric","what":"short title","why":"one or two plain sentences","fix_id":"F2"}}]}}
+In this answer the field is called category, not failed_dimension.
+""" + v7_explain.CATEGORY_RULES + """
+Return JSON: {{"conflicts":[{{"fact_a":"F1","fact_b":"F2","severity":"Critical|Moderate|Minor","category":"context_alignment|methodology_fit|numeric_consistency|claim_support","what":"short title","why":"one or two plain sentences","fix_id":"F2"}}]}}
 STATEMENTS:
 {ledger}"""
 
@@ -204,12 +206,20 @@ async def _ask(prompt: str, label: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+def _reused() -> None:
+    """Counts an answer taken from an earlier scan of the same text, so the report can say so."""
+    run = _run.get()
+    if run is not None:
+        run["reused"] = run.get("reused", 0) + 1
+
+
 async def _extract(section: str, chunk: str) -> Optional[List[Dict[str, str]]]:
     """The checkable statements of one piece of one section, each with a sentence that really is in the text."""
     _failure_kind.set(None)
     key = VerdictCache.fingerprint("full-check-facts", VERSION, section, chunk)
     saved = (await VerdictCache.get_many([key])).get(key)
     if saved is not None and isinstance(saved.get("facts"), list):
+        _reused()
         return saved["facts"]
     raw = await _ask(FACT_PROMPT.format(section=section, text=chunk), f"read {section}")
     if raw is None:
@@ -240,6 +250,7 @@ async def _extract_group(members: List[tuple], sections: List[Dict[str, Any]]) -
     key = VerdictCache.fingerprint("full-check-facts-multi", VERSION, names, [chunk for _, chunk in members])
     saved = (await VerdictCache.get_many([key])).get(key)
     if saved is not None and isinstance(saved.get("facts"), list):
+        _reused()
         return saved["facts"]
     text = "\n\n".join(f"[PART: {name}]\n{chunk}" for name, (_, chunk) in zip(names, members))
     raw = await _ask(FACT_PROMPT_MULTI.format(text=text), f"read {len(members)} parts")
@@ -302,6 +313,7 @@ async def _cross_check(facts: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         key = VerdictCache.fingerprint("full-check-cross", VERSION, text)
         saved = (await VerdictCache.get_many([key])).get(key)
         if saved is not None and isinstance(saved.get("conflicts"), list):
+            _reused()
             found.extend(saved["conflicts"])
             continue
         raw = await _ask(CROSS_PROMPT.format(max=MAX_CONFLICTS, ledger=text), "compare")
@@ -478,7 +490,10 @@ def _outcome(run: Dict[str, Any], candidates: List[Dict[str, Any]]) -> Dict[str,
         state = "failed" if compare == "skipped" else "partial"
     else:
         state = "ran"
-    return {"state": state, "chunks_total": total, "chunks_read": total - lost, "compare": compare, "confirm": confirm}
+    result = {"state": state, "chunks_total": total, "chunks_read": total - lost, "compare": compare, "confirm": confirm}
+    if scoring_profiles.enabled("evidence_v1"):   # candidate profile, OFF by default
+        result["reused"] = run.get("reused", 0)
+    return result
 
 
 async def _prepare(sections: List[Dict[str, Any]], announce: bool = True):
@@ -587,7 +602,10 @@ async def _read_and_compare(sections: List[Dict[str, Any]], announce: bool, run:
         fix = by_id.get(str(item.get("fix_id")))
         fix = fix if fix in (a, b) else b
         severity = item.get("severity") if item.get("severity") in SEVERITIES else "Moderate"
-        category = item.get("category") if item.get("category") in CATEGORY_DIMENSION else "claims"
+        category = v7_explain.SHORT_CATEGORY.get(v7_explain.dimension_key(item.get("category")))
+        if category is None:   # no usable area: the kind of the sentence to correct says more than a fixed default (design choice)
+            category = {"number": "numeric", "objective": "objectives", "method": "methodology"}.get(fix.get("kind"), "claims")
+            logger.warning("Whole-paper check named no usable area (%r); using %s", item.get("category"), category)
         sides = []
         for fact in (a, b):
             text = sections[fact["index"]]["text"]

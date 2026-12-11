@@ -129,6 +129,15 @@ def locked_scan_view(result):
     view["citations"] = []
     view["inconsistencies"] = []
     view["ai_synthesis"]["summary"] = None
+    # the area review quotes the paper: those quotes are part of the full report
+    for area in ((view["ai_synthesis"].get("review_status") or {}).get("area_review") or {}).values():
+        area["comparisons"] = []
+    for key in ("proof", "to_check"):   # they quote the paper too
+        if (view["ai_synthesis"].get("review_status") or {}).get(key):
+            view["ai_synthesis"]["review_status"][key] = []
+    if view.get("revision"):   # it quotes the paper, of this version and of earlier ones
+        from services import revision
+        view["revision"] = revision.locked(view["revision"])
     for pair in view.get("manuscript_flow", []):
         pair["culprit_sentences"] = {"section_a": [], "section_b": []}
         pair["explanation"] = None

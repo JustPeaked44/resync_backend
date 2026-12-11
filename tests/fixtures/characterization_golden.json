@@ -1,0 +1,937 @@
+{
+ "scoring_version": "scoring-2026-12-09",
+ "rules_version": "pairing-2026-12-09.2",
+ "selected_pairs": [
+  [
+   "abstract",
+   "introduction"
+  ],
+  [
+   "abstract",
+   "objectives"
+  ],
+  [
+   "abstract",
+   "literature"
+  ],
+  [
+   "abstract",
+   "methodology"
+  ],
+  [
+   "abstract",
+   "results"
+  ],
+  [
+   "abstract",
+   "discussion"
+  ],
+  [
+   "abstract",
+   "conclusion"
+  ],
+  [
+   "introduction",
+   "objectives"
+  ],
+  [
+   "introduction",
+   "literature"
+  ],
+  [
+   "introduction",
+   "methodology"
+  ],
+  [
+   "introduction",
+   "results"
+  ],
+  [
+   "introduction",
+   "discussion"
+  ],
+  [
+   "introduction",
+   "conclusion"
+  ],
+  [
+   "objectives",
+   "literature"
+  ],
+  [
+   "objectives",
+   "methodology"
+  ],
+  [
+   "objectives",
+   "results"
+  ],
+  [
+   "objectives",
+   "discussion"
+  ],
+  [
+   "objectives",
+   "conclusion"
+  ],
+  [
+   "literature",
+   "methodology"
+  ],
+  [
+   "literature",
+   "results"
+  ],
+  [
+   "literature",
+   "discussion"
+  ],
+  [
+   "literature",
+   "conclusion"
+  ],
+  [
+   "methodology",
+   "results"
+  ],
+  [
+   "methodology",
+   "discussion"
+  ],
+  [
+   "methodology",
+   "conclusion"
+  ],
+  [
+   "results",
+   "discussion"
+  ],
+  [
+   "results",
+   "conclusion"
+  ],
+  [
+   "discussion",
+   "conclusion"
+  ]
+ ],
+ "pairs": [
+  {
+   "pair": [
+    "abstract",
+    "introduction"
+   ],
+   "windows": {
+    "a": "This study tests a writing programme with 120 respondents from two schools. The summary part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Scores rose by 18% after the programme. The programme was significantly linked to higher scores (p = 0.088).",
+    "b": "The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_a": "This study tests a writing programme with 120 respondents from two schools. The summary part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Scores rose by 18% after the programme. The programme was significantly linked to higher scores (p = 0.088).",
+    "worker_b": "The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "figure_a": "This study tests a writing programme with 120 respondents from two schools. The summary part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Scores rose by 18% after the programme. The programme was significantly linked to higher scores (p = 0.088).",
+    "figure_b": "The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Many schools report that writing support is thin."
+   },
+   "numeric": {
+    "model_head": 0.72,
+    "numeric_applicable": true,
+    "figures_in_sections": false,
+    "rule_findings": [
+     "A result above p = 0.05 is called significant | The programme was significantly linked to higher scores (p = 0.088)."
+    ],
+    "severity": "Moderate",
+    "failed_dimension": "numeric_consistency",
+    "check": [
+     "evaluated",
+     "contradiction",
+     0.25,
+     true
+    ]
+   }
+  },
+  {
+   "pair": [
+    "abstract",
+    "objectives"
+   ],
+   "windows": {
+    "a": "This study tests a writing programme with 120 respondents from two schools. The summary part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Scores rose by 18% after the programme. The programme was significantly linked to higher scores (p = 0.088).",
+    "b": "The objective is to determine the effect of the writing programme on essay scores. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "worker_a": "This study tests a writing programme with 120 respondents from two schools. The summary part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Scores rose by 18% after the programme. The programme was significantly linked to higher scores (p = 0.088).",
+    "worker_b": "The objective is to determine the effect of the writing programme on essay scores. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "figure_a": "This study tests a writing programme with 120 respondents from two schools. The summary part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Scores rose by 18% after the programme. The programme was significantly linked to higher scores (p = 0.088).",
+    "figure_b": "The objective is to determine the effect of the writing programme on essay scores. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing."
+   },
+   "numeric": {
+    "model_head": 0.89,
+    "numeric_applicable": false,
+    "figures_in_sections": false,
+    "rule_findings": [],
+    "severity": "None",
+    "failed_dimension": "none",
+    "check": [
+     "not_applicable",
+     "no_figures",
+     null,
+     false
+    ]
+   }
+  },
+  {
+   "pair": [
+    "abstract",
+    "literature"
+   ],
+   "windows": {
+    "a": "This study tests a writing programme with 120 respondents from two schools. The summary part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Scores rose by 18% after the programme. The programme was significantly linked to higher scores (p = 0.088).",
+    "b": "The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_a": "This study tests a writing programme with 120 respondents from two schools. The summary part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Scores rose by 18% after the programme. The programme was significantly linked to higher scores (p = 0.088).",
+    "worker_b": "The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "figure_a": "This study tests a writing programme with 120 respondents from two schools. The summary part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Scores rose by 18% after the programme. The programme was significantly linked to higher scores (p = 0.088).",
+    "figure_b": "The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Earlier work (Reyes, 2019) reached similar views."
+   },
+   "numeric": {
+    "model_head": 0.59,
+    "numeric_applicable": false,
+    "figures_in_sections": false,
+    "rule_findings": [],
+    "severity": "None",
+    "failed_dimension": "none",
+    "check": [
+     "not_applicable",
+     "no_figures",
+     null,
+     false
+    ]
+   }
+  },
+  {
+   "pair": [
+    "abstract",
+    "methodology"
+   ],
+   "windows": {
+    "a": "This study tests a writing programme with 120 respondents from two schools. The summary part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Scores rose by 18% after the programme. The programme was significantly linked to higher scores (p = 0.088).",
+    "b": "The study used a survey design and collected data from 120 respondents in two schools. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "worker_a": "This study tests a writing programme with 120 respondents from two schools. The summary part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Scores rose by 18% after the programme. The programme was significantly linked to higher scores (p = 0.088).",
+    "worker_b": "The study used a survey design and collected data from 120 respondents in two schools. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "figure_a": "This study tests a writing programme with 120 respondents from two schools. The summary part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Scores rose by 18% after the programme. The programme was significantly linked to higher scores (p = 0.088).",
+    "figure_b": "The study used a survey design and collected data from 120 respondents in two schools. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. Scores were compared before and after the programme."
+   },
+   "numeric": {
+    "model_head": 0.76,
+    "numeric_applicable": true,
+    "figures_in_sections": true,
+    "rule_findings": [],
+    "severity": null,
+    "failed_dimension": null,
+    "check": [
+     "ai_failed",
+     "ai_failed",
+     1.0,
+     true
+    ]
+   }
+  },
+  {
+   "pair": [
+    "abstract",
+    "results"
+   ],
+   "windows": {
+    "a": "This study tests a writing programme with 120 respondents from two schools. The summary part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Scores rose by 18% after the programme. The programme was significantly linked to higher scores (p = 0.088).",
+    "b": "A total of 150 respondents answered the survey. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_a": "This study tests a writing programme with 120 respondents from two schools. The summary part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Scores rose by 18% after the programme. The programme was significantly linked to higher scores (p = 0.088).",
+    "worker_b": "A total of 150 respondents answered the survey. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "figure_a": "This study tests a writing programme with 120 respondents from two schools. The summary part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Scores rose by 18% after the programme. The programme was significantly linked to higher scores (p = 0.088).",
+    "figure_b": "A total of 150 respondents answered the survey. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. Mean essay scores rose by 18% after the programme."
+   },
+   "numeric": {
+    "model_head": 0.93,
+    "numeric_applicable": true,
+    "figures_in_sections": true,
+    "rule_findings": [
+     "Different number of respondents | A total of 150 respondents answered the survey."
+    ],
+    "severity": "Moderate",
+    "failed_dimension": "numeric_consistency",
+    "check": [
+     "evaluated",
+     "contradiction",
+     0.25,
+     true
+    ]
+   }
+  },
+  {
+   "pair": [
+    "abstract",
+    "discussion"
+   ],
+   "windows": {
+    "a": "This study tests a writing programme with 120 respondents from two schools. The summary part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Scores rose by 18% after the programme. The programme was significantly linked to higher scores (p = 0.088).",
+    "b": "The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_a": "This study tests a writing programme with 120 respondents from two schools. The summary part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Scores rose by 18% after the programme. The programme was significantly linked to higher scores (p = 0.088).",
+    "worker_b": "The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "figure_a": "This study tests a writing programme with 120 respondents from two schools. The summary part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Scores rose by 18% after the programme. The programme was significantly linked to higher scores (p = 0.088).",
+    "figure_b": "The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the ro"
+   },
+   "numeric": {
+    "model_head": 0.63,
+    "numeric_applicable": false,
+    "figures_in_sections": true,
+    "rule_findings": [],
+    "severity": "None",
+    "failed_dimension": "none",
+    "check": [
+     "evaluated",
+     "no_figure_conflict",
+     1.0,
+     true
+    ]
+   }
+  },
+  {
+   "pair": [
+    "abstract",
+    "conclusion"
+   ],
+   "windows": {
+    "a": "This study tests a writing programme with 120 respondents from two schools. The summary part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Scores rose by 18% after the programme. The programme was significantly linked to higher scores (p = 0.088).",
+    "b": "The programme improved essay scores and 92% of learners kept the habit. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "worker_a": "This study tests a writing programme with 120 respondents from two schools. The summary part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Scores rose by 18% after the programme. The programme was significantly linked to higher scores (p = 0.088).",
+    "worker_b": "The programme improved essay scores and 92% of learners kept the habit. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "figure_a": "This study tests a writing programme with 120 respondents from two schools. The summary part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Scores rose by 18% after the programme. The programme was significantly linked to higher scores (p = 0.088).",
+    "figure_b": "The programme improved essay scores and 92% of learners kept the habit. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week."
+   },
+   "numeric": {
+    "model_head": 0.8,
+    "numeric_applicable": true,
+    "figures_in_sections": true,
+    "rule_findings": [],
+    "severity": "None",
+    "failed_dimension": "none",
+    "check": [
+     "evaluated",
+     "pass_model",
+     1.0,
+     true
+    ]
+   }
+  },
+  {
+   "pair": [
+    "introduction",
+    "objectives"
+   ],
+   "windows": {
+    "a": "The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "b": "The objective is to determine the effect of the writing programme on essay scores. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "worker_a": "The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_b": "The objective is to determine the effect of the writing programme on essay scores. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "figure_a": "The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Many schools report that writing support is thin.",
+    "figure_b": "The objective is to determine the effect of the writing programme on essay scores. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing."
+   },
+   "numeric": {
+    "model_head": 0.75,
+    "numeric_applicable": false,
+    "figures_in_sections": false,
+    "rule_findings": [],
+    "severity": "None",
+    "failed_dimension": "none",
+    "check": [
+     "not_applicable",
+     "no_figures",
+     null,
+     false
+    ]
+   }
+  },
+  {
+   "pair": [
+    "introduction",
+    "literature"
+   ],
+   "windows": {
+    "a": "The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "b": "The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_a": "The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_b": "The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "figure_a": "The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Many schools report that writing support is thin.",
+    "figure_b": "The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Earlier work (Reyes, 2019) reached similar views."
+   },
+   "numeric": {
+    "model_head": 0.6,
+    "numeric_applicable": false,
+    "figures_in_sections": false,
+    "rule_findings": [],
+    "severity": "None",
+    "failed_dimension": "none",
+    "check": [
+     "not_applicable",
+     "no_figures",
+     null,
+     false
+    ]
+   }
+  },
+  {
+   "pair": [
+    "introduction",
+    "methodology"
+   ],
+   "windows": {
+    "a": "The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "b": "The study used a survey design and collected data from 120 respondents in two schools. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "worker_a": "The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_b": "The study used a survey design and collected data from 120 respondents in two schools. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "figure_a": "The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Many schools report that writing support is thin.",
+    "figure_b": "The study used a survey design and collected data from 120 respondents in two schools. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. Scores were compared before and after the programme."
+   },
+   "numeric": {
+    "model_head": 0.77,
+    "numeric_applicable": false,
+    "figures_in_sections": false,
+    "rule_findings": [],
+    "severity": "None",
+    "failed_dimension": "none",
+    "check": [
+     "not_applicable",
+     "no_figures",
+     null,
+     false
+    ]
+   }
+  },
+  {
+   "pair": [
+    "introduction",
+    "results"
+   ],
+   "windows": {
+    "a": "The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "b": "A total of 150 respondents answered the survey. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_a": "The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_b": "A total of 150 respondents answered the survey. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "figure_a": "The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Many schools report that writing support is thin.",
+    "figure_b": "A total of 150 respondents answered the survey. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. Mean essay scores rose by 18% after the programme."
+   },
+   "numeric": {
+    "model_head": 0.79,
+    "numeric_applicable": false,
+    "figures_in_sections": false,
+    "rule_findings": [],
+    "severity": "None",
+    "failed_dimension": "none",
+    "check": [
+     "not_applicable",
+     "no_figures",
+     null,
+     false
+    ]
+   }
+  },
+  {
+   "pair": [
+    "introduction",
+    "discussion"
+   ],
+   "windows": {
+    "a": "The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "b": "The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_a": "The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_b": "The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "figure_a": "The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Many schools report that writing support is thin.",
+    "figure_b": "The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the ro"
+   },
+   "numeric": {
+    "model_head": 0.64,
+    "numeric_applicable": false,
+    "figures_in_sections": false,
+    "rule_findings": [],
+    "severity": "None",
+    "failed_dimension": "none",
+    "check": [
+     "not_applicable",
+     "no_figures",
+     null,
+     false
+    ]
+   }
+  },
+  {
+   "pair": [
+    "introduction",
+    "conclusion"
+   ],
+   "windows": {
+    "a": "The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "b": "The programme improved essay scores and 92% of learners kept the habit. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "worker_a": "The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_b": "The programme improved essay scores and 92% of learners kept the habit. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "figure_a": "The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The introductory part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Many schools report that writing support is thin.",
+    "figure_b": "The programme improved essay scores and 92% of learners kept the habit. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week."
+   },
+   "numeric": {
+    "model_head": 0.81,
+    "numeric_applicable": false,
+    "figures_in_sections": false,
+    "rule_findings": [],
+    "severity": "None",
+    "failed_dimension": "none",
+    "check": [
+     "not_applicable",
+     "no_figures",
+     null,
+     false
+    ]
+   }
+  },
+  {
+   "pair": [
+    "objectives",
+    "literature"
+   ],
+   "windows": {
+    "a": "The objective is to determine the effect of the writing programme on essay scores. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "b": "The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_a": "The objective is to determine the effect of the writing programme on essay scores. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "worker_b": "The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "figure_a": "The objective is to determine the effect of the writing programme on essay scores. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "figure_b": "The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Earlier work (Reyes, 2019) reached similar views."
+   },
+   "numeric": {
+    "model_head": 0.93,
+    "numeric_applicable": false,
+    "figures_in_sections": false,
+    "rule_findings": [],
+    "severity": "None",
+    "failed_dimension": "none",
+    "check": [
+     "not_applicable",
+     "no_figures",
+     null,
+     false
+    ]
+   }
+  },
+  {
+   "pair": [
+    "objectives",
+    "methodology"
+   ],
+   "windows": {
+    "a": "The objective is to determine the effect of the writing programme on essay scores. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "b": "The study used a survey design and collected data from 120 respondents in two schools. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "worker_a": "The objective is to determine the effect of the writing programme on essay scores. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "worker_b": "The study used a survey design and collected data from 120 respondents in two schools. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "figure_a": "The objective is to determine the effect of the writing programme on essay scores. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "figure_b": "The study used a survey design and collected data from 120 respondents in two schools. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. Scores were compared before and after the programme."
+   },
+   "numeric": {
+    "model_head": 0.63,
+    "numeric_applicable": false,
+    "figures_in_sections": false,
+    "rule_findings": [],
+    "severity": "None",
+    "failed_dimension": "none",
+    "check": [
+     "not_applicable",
+     "no_figures",
+     null,
+     false
+    ]
+   }
+  },
+  {
+   "pair": [
+    "objectives",
+    "results"
+   ],
+   "windows": {
+    "a": "The objective is to determine the effect of the writing programme on essay scores. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "b": "A total of 150 respondents answered the survey. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_a": "The objective is to determine the effect of the writing programme on essay scores. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "worker_b": "A total of 150 respondents answered the survey. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "figure_a": "The objective is to determine the effect of the writing programme on essay scores. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "figure_b": "A total of 150 respondents answered the survey. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. Mean essay scores rose by 18% after the programme."
+   },
+   "numeric": {
+    "model_head": 0.8,
+    "numeric_applicable": false,
+    "figures_in_sections": false,
+    "rule_findings": [],
+    "severity": "None",
+    "failed_dimension": "none",
+    "check": [
+     "not_applicable",
+     "no_figures",
+     null,
+     false
+    ]
+   }
+  },
+  {
+   "pair": [
+    "objectives",
+    "discussion"
+   ],
+   "windows": {
+    "a": "The objective is to determine the effect of the writing programme on essay scores. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "b": "The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_a": "The objective is to determine the effect of the writing programme on essay scores. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "worker_b": "The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "figure_a": "The objective is to determine the effect of the writing programme on essay scores. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "figure_b": "The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the ro"
+   },
+   "numeric": {
+    "model_head": 0.65,
+    "numeric_applicable": false,
+    "figures_in_sections": false,
+    "rule_findings": [],
+    "severity": "None",
+    "failed_dimension": "none",
+    "check": [
+     "not_applicable",
+     "no_figures",
+     null,
+     false
+    ]
+   }
+  },
+  {
+   "pair": [
+    "objectives",
+    "conclusion"
+   ],
+   "windows": {
+    "a": "The objective is to determine the effect of the writing programme on essay scores. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "b": "The programme improved essay scores and 92% of learners kept the habit. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "worker_a": "The objective is to determine the effect of the writing programme on essay scores. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "worker_b": "The programme improved essay scores and 92% of learners kept the habit. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "figure_a": "The objective is to determine the effect of the writing programme on essay scores. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The objectives part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "figure_b": "The programme improved essay scores and 92% of learners kept the habit. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week."
+   },
+   "numeric": {
+    "model_head": 0.67,
+    "numeric_applicable": false,
+    "figures_in_sections": false,
+    "rule_findings": [],
+    "severity": "None",
+    "failed_dimension": "none",
+    "check": [
+     "not_applicable",
+     "no_figures",
+     null,
+     false
+    ]
+   }
+  },
+  {
+   "pair": [
+    "literature",
+    "methodology"
+   ],
+   "windows": {
+    "a": "The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "b": "The study used a survey design and collected data from 120 respondents in two schools. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "worker_a": "The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_b": "The study used a survey design and collected data from 120 respondents in two schools. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "figure_a": "The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Earlier work (Reyes, 2019) reached similar views.",
+    "figure_b": "The study used a survey design and collected data from 120 respondents in two schools. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. Scores were compared before and after the programme."
+   },
+   "numeric": {
+    "model_head": 0.64,
+    "numeric_applicable": false,
+    "figures_in_sections": false,
+    "rule_findings": [],
+    "severity": "None",
+    "failed_dimension": "none",
+    "check": [
+     "not_applicable",
+     "no_figures",
+     null,
+     false
+    ]
+   }
+  },
+  {
+   "pair": [
+    "literature",
+    "results"
+   ],
+   "windows": {
+    "a": "The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "b": "A total of 150 respondents answered the survey. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_a": "The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_b": "A total of 150 respondents answered the survey. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "figure_a": "The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Earlier work (Reyes, 2019) reached similar views.",
+    "figure_b": "A total of 150 respondents answered the survey. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. Mean essay scores rose by 18% after the programme."
+   },
+   "numeric": {
+    "model_head": 0.81,
+    "numeric_applicable": false,
+    "figures_in_sections": false,
+    "rule_findings": [],
+    "severity": "None",
+    "failed_dimension": "none",
+    "check": [
+     "not_applicable",
+     "no_figures",
+     null,
+     false
+    ]
+   }
+  },
+  {
+   "pair": [
+    "literature",
+    "discussion"
+   ],
+   "windows": {
+    "a": "The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "b": "The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_a": "The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_b": "The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "figure_a": "The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Earlier work (Reyes, 2019) reached similar views.",
+    "figure_b": "The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the ro"
+   },
+   "numeric": {
+    "model_head": 0.83,
+    "numeric_applicable": false,
+    "figures_in_sections": false,
+    "rule_findings": [],
+    "severity": "None",
+    "failed_dimension": "none",
+    "check": [
+     "not_applicable",
+     "no_figures",
+     null,
+     false
+    ]
+   }
+  },
+  {
+   "pair": [
+    "literature",
+    "conclusion"
+   ],
+   "windows": {
+    "a": "The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "b": "The programme improved essay scores and 92% of learners kept the habit. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "worker_a": "The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_b": "The programme improved essay scores and 92% of learners kept the habit. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "figure_a": "The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The literature part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. Earlier work (Reyes, 2019) reached similar views.",
+    "figure_b": "The programme improved essay scores and 92% of learners kept the habit. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week."
+   },
+   "numeric": {
+    "model_head": 0.68,
+    "numeric_applicable": false,
+    "figures_in_sections": false,
+    "rule_findings": [],
+    "severity": "None",
+    "failed_dimension": "none",
+    "check": [
+     "not_applicable",
+     "no_figures",
+     null,
+     false
+    ]
+   }
+  },
+  {
+   "pair": [
+    "methodology",
+    "results"
+   ],
+   "windows": {
+    "a": "The study used a survey design and collected data from 120 respondents in two schools. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "b": "A total of 150 respondents answered the survey. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_a": "The study used a survey design and collected data from 120 respondents in two schools. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "worker_b": "A total of 150 respondents answered the survey. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "figure_a": "The study used a survey design and collected data from 120 respondents in two schools. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. Scores were compared before and after the programme.",
+    "figure_b": "A total of 150 respondents answered the survey. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. Mean essay scores rose by 18% after the programme."
+   },
+   "numeric": {
+    "model_head": 0.67,
+    "numeric_applicable": true,
+    "figures_in_sections": true,
+    "rule_findings": [
+     "Different number of respondents | A total of 150 respondents answered the survey."
+    ],
+    "severity": "Moderate",
+    "failed_dimension": "numeric_consistency",
+    "check": [
+     "same_issue",
+     "same_issue",
+     null,
+     false
+    ]
+   }
+  },
+  {
+   "pair": [
+    "methodology",
+    "discussion"
+   ],
+   "windows": {
+    "a": "The study used a survey design and collected data from 120 respondents in two schools. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "b": "The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_a": "The study used a survey design and collected data from 120 respondents in two schools. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "worker_b": "The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "figure_a": "The study used a survey design and collected data from 120 respondents in two schools. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. Scores were compared before and after the programme.",
+    "figure_b": "The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the ro"
+   },
+   "numeric": {
+    "model_head": 0.84,
+    "numeric_applicable": false,
+    "figures_in_sections": true,
+    "rule_findings": [],
+    "severity": "None",
+    "failed_dimension": "none",
+    "check": [
+     "evaluated",
+     "no_figure_conflict",
+     1.0,
+     true
+    ]
+   }
+  },
+  {
+   "pair": [
+    "methodology",
+    "conclusion"
+   ],
+   "windows": {
+    "a": "The study used a survey design and collected data from 120 respondents in two schools. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "b": "The programme improved essay scores and 92% of learners kept the habit. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "worker_a": "The study used a survey design and collected data from 120 respondents in two schools. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "worker_b": "The programme improved essay scores and 92% of learners kept the habit. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "figure_a": "The study used a survey design and collected data from 120 respondents in two schools. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The methodology part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. Scores were compared before and after the programme.",
+    "figure_b": "The programme improved essay scores and 92% of learners kept the habit. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week."
+   },
+   "numeric": {
+    "model_head": 0.69,
+    "numeric_applicable": true,
+    "figures_in_sections": true,
+    "rule_findings": [],
+    "severity": "None",
+    "failed_dimension": "none",
+    "check": [
+     "evaluated",
+     "pass_model",
+     1.0,
+     true
+    ]
+   }
+  },
+  {
+   "pair": [
+    "results",
+    "discussion"
+   ],
+   "windows": {
+    "a": "A total of 150 respondents answered the survey. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "b": "The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_a": "A total of 150 respondents answered the survey. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_b": "The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "figure_a": "A total of 150 respondents answered the survey. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. Mean essay scores rose by 18% after the programme.",
+    "figure_b": "The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the ro"
+   },
+   "numeric": {
+    "model_head": 0.85,
+    "numeric_applicable": false,
+    "figures_in_sections": true,
+    "rule_findings": [],
+    "severity": "None",
+    "failed_dimension": "none",
+    "check": [
+     "evaluated",
+     "no_figure_conflict",
+     1.0,
+     true
+    ]
+   }
+  },
+  {
+   "pair": [
+    "results",
+    "conclusion"
+   ],
+   "windows": {
+    "a": "A total of 150 respondents answered the survey. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "b": "The programme improved essay scores and 92% of learners kept the habit. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "worker_a": "A total of 150 respondents answered the survey. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_b": "The programme improved essay scores and 92% of learners kept the habit. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "figure_a": "A total of 150 respondents answered the survey. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The results part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. Mean essay scores rose by 18% after the programme.",
+    "figure_b": "The programme improved essay scores and 92% of learners kept the habit. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week."
+   },
+   "numeric": {
+    "model_head": 0.55,
+    "numeric_applicable": true,
+    "figures_in_sections": true,
+    "rule_findings": [],
+    "severity": "None",
+    "failed_dimension": "none",
+    "check": [
+     "evaluated",
+     "pass_model",
+     1.0,
+     true
+    ]
+   }
+  },
+  {
+   "pair": [
+    "discussion",
+    "conclusion"
+   ],
+   "windows": {
+    "a": "The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "b": "The programme improved essay scores and 92% of learners kept the habit. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "worker_a": "The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing.",
+    "worker_b": "The programme improved essay scores and 92% of learners kept the habit. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week.",
+    "figure_a": "The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The discussion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the ro",
+    "figure_b": "The programme improved essay scores and 92% of learners kept the habit. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week. Every step was written down so that another team could follow the same path without guessing. The wording stays close to the aims that were set at the start of the work. The conclusion part of this study considers how learners practise writing in a structured programme over one semester. It records what each group did, how the tasks were arranged and why the arrangement suited the school setting. Teachers described the routine in plain terms and the researchers noted how the routine changed from week to week."
+   },
+   "numeric": {
+    "model_head": 0.88,
+    "numeric_applicable": false,
+    "figures_in_sections": true,
+    "rule_findings": [],
+    "severity": "None",
+    "failed_dimension": "none",
+    "check": [
+     "evaluated",
+     "no_figure_conflict",
+     1.0,
+     true
+    ]
+   }
+  }
+ ],
+ "score": 97.0,
+ "areas": {
+  "context_alignment": [
+   100.0,
+   100.0,
+   27,
+   27
+  ],
+  "operational_alignment": [
+   100.0,
+   100.0,
+   27,
+   27
+  ],
+  "evidence_consistency": [
+   85.0,
+   85.0,
+   10,
+   8
+  ],
+  "logical_support": [
+   100.0,
+   100.0,
+   27,
+   27
+  ]
+ }
+}

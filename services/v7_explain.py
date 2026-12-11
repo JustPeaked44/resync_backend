@@ -17,6 +17,22 @@ def plain_text(value):
     return value.replace("*", "").replace("`", "").strip()
 
 
+# The four score areas as Gemini is asked to name them. The definitions and the "You MUST select exactly ONE" instruction are the project
+# owner's rulebook (2026-12-10); the order used to break ties is a design choice, pending expert validation. "context_alignment" is stored
+# as "objectives_alignment" (the key of the model head, saved reports and the website's Context Alignment card), see dimension_key.
+CATEGORY_RULES = """CATEGORY RULEBOOK for failed_dimension. You MUST select exactly ONE of the four permitted categories for every finding's `failed_dimension` field. Do not invent, rename, combine, or return alternative category keys. If a finding appears to involve multiple categories, select the single category that is most directly and severely affected by the inconsistency. Never leave the field empty or return null.
+- "context_alignment": research goals, objectives, purpose or problem statements that do not align with the rest of the manuscript. This includes an objective the other section never addresses, and two sections that belong to different studies.
+- "methodology_fit": research methods, tools, participants, procedures or research design that do not match what was originally proposed or promised.
+- "numeric_consistency": contradictions or inconsistencies in numerical values, sample sizes, percentages, statistical results or other quantitative data.
+- "claim_support": conclusions, interpretations, claims or recommendations that are not adequately supported by the research results or discussion.
+Decide by what is actually wrong between the two sections, never by shared keywords, section names or headings. These definitions are the same for every manuscript, with or without a department template. If two seem to fit, take the first of these that is true:
+1. Two quantities disagree, or a figure cannot be right: numeric_consistency. A method or claim that only mentions a number is not enough.
+2. A conclusion, interpretation, claim or recommendation goes beyond, or is missing from, what the results or discussion show: claim_support.
+3. How the study was done (who took part, tools, procedure, design) differs from what was proposed or described elsewhere: methodology_fit.
+4. What the study sets out to do (aim, objective, problem, scope, subject) does not match the rest: context_alignment.
+A different name for the same thing takes the category of the thing named: a participant, tool or procedure is methodology_fit; the aim or the studied system is context_alignment."""
+
+
 STRICT_RULES = """STRICT RULES:
 0. You are a strict academic auditor. A thesis is never perfectly aligned: always look carefully for at least one Minor issue, such as the same thing named with different terms, a figure or name that differs, or a claim that goes slightly beyond what the other section supports. Every issue you report must still be quoted word for word from the supplied text; never invent one. If you find nothing you can quote, you must justify why this pair is flawless (see link_summary).
 1. Do not assume or mention research type.
@@ -26,7 +42,7 @@ STRICT_RULES = """STRICT RULES:
 5. Never change model scores; they come from the PyTorch model.
 6. Numbers: if a difference in numbers can be explained by legitimate research reasons (for example attrition or dropouts, missing responses, exclusion criteria, or a smaller group analysed than recruited), do NOT flag it as a contradiction. Only flag numeric inconsistencies if they are physically impossible (for example more people analysed than were ever recruited, percentages that cannot add up, or a total smaller than one of its parts).
 7. Evidence: every inconsistency and every recommendation MUST carry an exact quote copied word for word from the named section. If you cannot give the exact quote, do not report it.
-8. Different subjects: if the two sections are about completely different subjects, so that the second one does not continue, apply or answer what the first one is about (for example one is about coastal erosion and the other about heart surgery), that IS a direct mismatch, not just a low score. Grade it "Critical" with failed_dimension "objectives_alignment", and quote ONE sentence from each section that shows its subject. In "what" say plainly what each section is about, and in "why" say that the two sections do not belong to the same study. Sections that only cover different parts of the same study (for example methods and results of one topic) are NOT a mismatch, and neither is different wording for the same thing.
+8. Different subjects: if the two sections are about completely different subjects, so that the second one does not continue, apply or answer what the first one is about (for example one is about coastal erosion and the other about heart surgery), that IS a direct mismatch, not just a low score. Grade it "Critical" with failed_dimension "context_alignment", and quote ONE sentence from each section that shows its subject. In "what" say plainly what each section is about, and in "why" say that the two sections do not belong to the same study. Sections that only cover different parts of the same study (for example methods and results of one topic) are NOT a mismatch, and neither is different wording for the same thing.
 9. Vocabulary: if Section A and Section B name the SAME thing with different terms (for example "students" in one and "participants" in the other, or two different names for the same instrument or variable), that IS a "Minor" issue: quote the term as used in each section. Different words for genuinely different things are not an issue. A shortened form, an acronym or the full title of the same name (for example "Resync: An AI-Powered Research Manuscript Correlation System" in one section and "Resync" in the other) is normal writing and is not an issue, and neither are different names for a figure, diagram or table (rule 12).
 10. A "Critical" or "Moderate" issue needs a direct contradiction (for example Section A says 50 people and Section B says 100 people), a goal that is never addressed, or a completely missing logical step. A "Minor" issue needs only a real, quotable difference, even when the text flows well: the same thing named with different terms (rule 9), a figure, name or count that differs, a result described more strongly in one section than the other shows (for example "strongly" in one and a weak relationship in the other), or a claim that reaches beyond what the other section supports (for example a conclusion about all students when the other section describes one school).
 11. Look hard, but do not stretch: a Critical or Moderate grade needs a direct contradiction or mismatch you can quote, and a Minor grade needs a real, quotable difference. A low model score is never a reason to report a problem, and you must never report one only because the score is low.
@@ -43,13 +59,13 @@ Model scores (0 to 1): {scores}
 Pair score for the Strong/Fair/Weak assessment (0 to 1): {pair_score}
 Culprit sentences in A: {culprits_a}
 Culprit sentences in B: {culprits_b}
-Return JSON with exactly nine top-level keys: severity (exactly one of "Critical", "Moderate", "Minor", "None"), failed_dimension (exactly one of "objectives_alignment", "methodology_fit", "numeric_consistency", "claim_support", "none"), coherence_scores (copy model scores), link_summary (a string), comparison (an object with string keys a_says and b_says),
+Return JSON with exactly nine top-level keys: severity (exactly one of "Critical", "Moderate", "Minor", "None"), failed_dimension (exactly one of "context_alignment", "methodology_fit", "numeric_consistency", "claim_support"; "none" only when severity is "None"), coherence_scores (copy model scores), link_summary (a string), comparison (an object with string keys a_says and b_says),
 highlighted_inconsistencies (array of objects with section, quote, what, why),
 recommendations (array of objects with section, original_sentence, issue, recommended_revision, category),
 reference_list (array of objects with section, sentence),
 bridges (array of objects with section, placement, sentence).
 severity: assign "None" only when you can quote no contradiction, no mismatch and no Minor difference (rule 10). Assign "Critical" or "Moderate" only for a direct contradiction or mismatch, and "Minor" for a real, quotable small difference; every graded issue MUST be quoted in highlighted_inconsistencies. "Critical" means the two sections directly contradict each other (quote both sides). "Moderate" means a specific claim, method, goal, or number in one section is clearly inconsistent with what the other section says or promises. "Minor" means a small but real discrepancy in a specific figure, term, or name between the two sections. The same thing named with different terms in the two sections IS "Minor" (rule 9). A missing transition is not graded: it is handled by bridges (linking sentences to add), so it never changes severity. A low score alone is never an inconsistency. The one exception is rule 8: when the two sections are about completely different subjects, that is a "Critical" mismatch.
-failed_dimension says which part of the paper this issue belongs to, so pick the single best fit: "objectives_alignment" (the text drifts from the purpose or aims the paper sets up), "methodology_fit" (how the work was done does not match how it is described elsewhere), "numeric_consistency" (numbers, data, or figures conflict or are missing), "claim_support" (a statement is not backed up by the surrounding text). Use "none" when severity is "None".
+""" + CATEGORY_RULES + """
 STRICT TRIAGE RULES: If you cannot quote a contradiction, a mismatch or a Minor difference (two sections about completely different subjects ARE a mismatch, see rule 8), you MUST set severity to "None" and deduct nothing: return ["No major inconsistencies found."] for highlighted_inconsistencies and empty arrays for recommendations and reference_list (bridges follow their own rule below). A low score alone is not an issue: sections about different parts of the same study naturally score low. FALSE ALARM OVERRIDE: If the provided score is low, but the text actually aligns logically, you MUST return severity "None", output "No major inconsistencies found." in highlighted_inconsistencies, and set recommendations to []. Do not hallucinate issues just because the score is low. You are the ultimate judge of logic: text that makes sense can still hold a Minor difference (rule 10), so look for one before you pass it.
 Do not generate generic advice. Only give a recommendation that directly fixes an exact quote you found, and use that exact quote as its original_sentence. The culprit sentences below are only hints: use one only if it is part of a real issue.
 comparison is a quick side-by-side for the student: a_says is what the "{a}" section says about the point where the two sections disagree, and b_says is what the "{b}" section says about that same point. Each is ONE short phrase of at most 15 words, concrete (keep key terms and numbers from the text), with no advice. If one section says nothing about the point, write "does not mention it".
@@ -57,7 +73,7 @@ link_summary is the one-line problem: at most 20 words, naming the mismatch betw
 For each recommendation, issue is the most important field: in one short sentence, name the specific inconsistency or missing link that this sentence creates between the two sections. Say what the sentence claims and what the other section says or lacks (for example: Section A promises X, but Section B only covers Y), quoting or closely paraphrasing both sides from the supplied text. Never describe the rewrite in issue, and never use vague wording such as "could be clearer" or "does not flow".
 Keep issue to ONE sentence of at most 20 words. recommended_revision must be ONE sentence of similar length to the original sentence (at most 40 words) that changes only what is needed to repair the issue; do not add new claims or extra clauses.
 recommended_revision then only repairs that issue. Recommendations that merely rephrase a sentence without a named issue are not allowed.
-For each recommendation, category names the score part its revision fixes: objectives (alignment with aims), methodology (fit of methods), claims (support for claims), or numeric (consistency of figures). Use exactly one of these four values.
+For each recommendation, category is the same key you gave as failed_dimension.
 Use exactly {a} or {b} as each section value. Quotes and original sentences must be copied verbatim from the named section.
 Recommend only revisions justified by the supplied text.
 Give one recommendation for each exact quote in highlighted_inconsistencies that you can fix, and do not combine passages.
@@ -116,8 +132,29 @@ DIMENSION_KEYS = ("objectives_alignment", "methodology_fit", "numeric_consistenc
 CATEGORY_SCORES = {"objectives": "objectives_alignment", "methodology": "methodology_fit",
                    "claims": "claim_support", "numeric": "numeric_consistency"}
 CATEGORY_ALIASES = {"claim": "claims", "claim_support": "claims", "numbers": "numeric",
-                    "numeric_consistency": "numeric", "objectives_alignment": "objectives",
+                    "numeric_consistency": "numeric", "objectives_alignment": "objectives", "context_alignment": "objectives",
                     "methodology_fit": "methodology"}
+SHORT_CATEGORY = {dimension: category for category, dimension in CATEGORY_SCORES.items()}
+# Every spelling of one area that is accepted for its stored key: the four rulebook keys, the stored keys and the names on the cards.
+# Anything else (empty, null, two areas at once, a made-up name) is not an area.
+DIMENSION_ALIASES = {alias: key for key, aliases in {
+    "objectives_alignment": ("context_alignment", "objectives_alignment", "objectives"),
+    "methodology_fit": ("methodology_fit", "operational_alignment", "methodology"),
+    "numeric_consistency": ("numeric_consistency", "evidence_consistency", "numeric", "numbers"),
+    "claim_support": ("claim_support", "logical_support", "claims", "claim")}.items() for alias in aliases}
+_FIGURE = re.compile(r"\d|\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
+                     r"|hundred|thousand|million|percent|percentage|half|quarter|dozen)\b", re.I)
+CATEGORY_PROMPT = """A reviewer found this problem between two sections of one manuscript. Name the one category it belongs to.
+""" + CATEGORY_RULES + """
+THE PROBLEM: {problem}
+Return JSON with one string key, failed_dimension."""
+
+
+def dimension_key(value):
+    """The stored key of the area `value` names, or None when it names no single area."""
+    if not isinstance(value, str):
+        return None
+    return DIMENSION_ALIASES.get(re.sub(r"[\s\-]+", "_", value.strip().lower()))
 
 
 # An answer that fills the findings list with "None" or "No issue present." found nothing: it is neither a finding nor an
@@ -185,6 +222,24 @@ def recommendation_category(value, scores):
         return category
     applicable = (key for key in CATEGORY_SCORES if key != "numeric" or scores.get("numeric_applicable"))
     return min(applicable, key=lambda key: scores[CATEGORY_SCORES[key]])
+
+
+def choose_area(raw, severity, issues, recommendations, scores):
+    """(stored key, where it came from) for a graded answer; ("none", None) for a clean one. "ai" is the area the review named for the
+    problem; anything else means it named no usable one and the caller should not present the key as the review's own."""
+    if severity == "None":
+        return "none", None
+    # Evidence Consistency can be charged only when there are figures to compare: the sections have them, or the quoted lines do.
+    quoted_figures = any(_FIGURE.search(item.get("quote") or item.get("original_sentence") or "") for item in issues + recommendations)
+    usable = [key for key in DIMENSION_KEYS if key != "numeric_consistency" or scores.get("numeric_applicable") or quoted_figures]
+    named = dimension_key(raw.get("failed_dimension"))
+    if named in usable:
+        return named, "ai"
+    offered = [dimension_key(item.get("category")) for item in raw.get("recommendations") or [] if isinstance(item, dict)]
+    from_advice = next((key for key in offered if key in usable), None)
+    if from_advice:
+        return from_advice, "ai_recommendation"
+    return min(usable, key=lambda key: scores[key]), "model_fallback"
 
 
 def normalize_explanation(raw, scores, role_a, text_a, role_b, text_b, adjacent=True):
@@ -273,12 +328,15 @@ def normalize_explanation(raw, scores, role_a, text_a, role_b, text_b, adjacent=
         if (scores.get("overall_coherence") or 0) >= FLOW_SUGGESTION_BELOW:
             bridges = []
     bridges = bridges[:2] if adjacent else []   # a linking sentence only makes sense between neighboring sections
-    allowed = [key for key in DIMENSION_KEYS if key != "numeric_consistency" or scores.get("numeric_applicable")]
-    # The area is the one the AI named for the problem it quoted (2026-11-30): before, every finding went to whichever area the
-    # model happened to rate lowest for the pair, so a conclusion overclaiming its results could land in Operational Alignment.
-    # The verdict cache keeps the answer the same from one scan to the next. The model's weakest area is only the fallback.
-    named = raw.get("failed_dimension").strip() if isinstance(raw.get("failed_dimension"), str) else ""
-    failed = "none" if severity == "None" else (named if named in allowed else min(allowed, key=lambda key: scores[key]))
+    # The area is the one the AI named for the problem it quoted (2026-11-30). An answer that names no usable area is not moved to
+    # another card in silence: it is logged, and the review asks again (_settle_category) before the model's weakest area stands.
+    failed, area_source = choose_area(raw, severity, issues, recommendations, scores)
+    if failed != "none":
+        if area_source != "ai":
+            logger.warning("v7 %s -> %s: the AI named no usable area (%r); %s (%s)", role_a, role_b,
+                           raw.get("failed_dimension"), failed, area_source)
+        for item in recommendations:   # the card a finding is coloured as is the card that loses the points
+            item["category"] = SHORT_CATEGORY[failed]
     summary = raw.get("link_summary")
     comparison = raw.get("comparison") if isinstance(raw.get("comparison"), dict) else {}
     return {"severity": severity, "failed_dimension": failed, "coherence_scores": coherence_scores(scores), "link_summary": friendly(summary) if isinstance(summary, str) else "",
@@ -287,6 +345,26 @@ def normalize_explanation(raw, scores, role_a, text_a, role_b, text_b, adjacent=
             "highlighted_inconsistencies": issues,
             "recommendations": recommendations, "reference_list": references, "bridges": bridges,
             "unverified": unverified[:5] if severity == "None" else []}
+
+
+async def _settle_category(result, raw, scores):
+    """Asks once for the area of a problem whose review named no usable one. The model's weakest area stands only if this fails too."""
+    if choose_area(raw, result["severity"], result["highlighted_inconsistencies"], result["recommendations"], scores)[1] != "model_fallback":
+        return result
+    problem = "; ".join(f'the "{item["section"]}" section says "{item["quote"]}" ({item["why"]})' for item in result["highlighted_inconsistencies"])
+    problem = problem or "; ".join(f'the "{item["section"]}" section says "{item["original_sentence"]}" ({item["issue"]})'
+                                   for item in result["recommendations"])
+    try:
+        answered = await _generate(CATEGORY_PROMPT.replace("{problem}", problem))
+        named = dimension_key(answered.get("failed_dimension")) if isinstance(answered, dict) else None
+    except Exception:
+        logger.warning("v7 the area could not be asked for again", exc_info=True)
+        return result
+    if named and (named != "numeric_consistency" or _FIGURE.search(problem)):
+        result["failed_dimension"] = named
+        for item in result["recommendations"]:
+            item["category"] = SHORT_CATEGORY[named]
+    return result
 
 
 async def _generate(prompt, max_tokens=None):
@@ -312,11 +390,56 @@ def _objective_note():
             "unanswered where it should answer it (results, discussion, conclusion, abstract), report it with a quote.")
 
 
-def _pair_view(role_a, text_a, role_b, text_b, adjacent):
+# {section name: role} of the paper being scanned, set once per scan. Only profile applicability_v1 uses it (OFF by default): each pair
+# review is then told what relates its two sections and which parts apply to them (services/applicability.py).
+SECTION_ROLES = contextvars.ContextVar("section_roles", default=None)
+PART_QUESTION = {"objectives_alignment": '"context_alignment" (does the one section stay with the aim the other states?)',
+                 "methodology_fit": '"methodology_fit" (was the work done, and reported, as proposed or described?)',
+                 "numeric_consistency": '"numeric_consistency" (do the figures about the same thing agree?)',
+                 "claim_support": '"claim_support" (are the claims supported by what they rest on?)'}
+
+
+# Which one area a conflict belongs to (profile proof_v1). The order is Resync's own rule, pending expert validation.
+CATEGORY_TEST = (
+    " Give each conflict one category only, asking in this order and stopping at the first yes: (1) do both sentences give a "
+    'figure or fact about the same thing, and do they differ? "numeric_consistency"; (2) does one say how the study was done and '
+    'the other what it set out to do or what came out of it? "methodology_fit"; (3) does one claim, conclude or recommend '
+    'something that the other has to show? "claim_support"; (4) does one state a problem or aim that the other should answer? '
+    '"context_alignment". If none, do not report it.')
+
+
+def _focus_note(role_a, role_b, numbers):
+    from services import evidence, scoring_profiles
+    rule = evidence.REVIEW_NOTE if scoring_profiles.enabled("evidence_v1") else ""   # candidate profile, OFF by default
+    if scoring_profiles.enabled("coverage_v1"):
+        rule += (" Compare by meaning: the same thing may be named differently, and shared words do not make two things the same. For "
+                 "a figure, work out which people, phase, measure and denominator it describes before comparing it.")
+    if scoring_profiles.enabled("proof_v1"):
+        rule += (" For every inconsistency, reference_list must hold the exact sentence of the OTHER section that it conflicts "
+                 "with; a finding without both sentences costs no points." + CATEGORY_TEST)
+    roles = SECTION_ROLES.get()
+    if not roles or not scoring_profiles.enabled("applicability_v1"):
+        return rule
+    from services import applicability
+    kinds = roles.get(role_a), roles.get(role_b)
+    cells = applicability.cells_for(*kinds)["cells"]
+    parts = [part for part in PART_QUESTION if cells[part]["counts"] and (part != "numeric_consistency" or numbers)]
+    if not parts:
+        return " Report a contradiction you can quote from both sections." + rule
+    if scoring_profiles.enabled("understanding_v1"):
+        for part in parts:
+            first, second = applicability.expected(part, *kinds)
+            rule += f' For "{part}", take from the first section {first}, and from the second {second}, before judging.'
+    return (f" The first section is the {kinds[0] or 'unrecognised'} part and the second is the {kinds[1] or 'unrecognised'} part. For this "
+            f"relationship, look in particular at: {'; '.join(PART_QUESTION[part] for part in parts)}. A problem of another category "
+            "that the quotes show is still reported, under the category it belongs to.") + rule
+
+
+def _pair_view(role_a, text_a, role_b, text_b, adjacent, numbers=False):
     """What Gemini is shown of one pair: both sections whole (a very long one keeps its start, middle and end, gemini.section_view),
     so an inconsistency in the middle of a section is seen too. Neighbours are still judged on how A ends and B begins."""
     view = _section_pair_view(role_a, text_a, role_b, text_b, adjacent)
-    view["view_note"] += _objective_note()
+    view["view_note"] += _objective_note() + _focus_note(role_a, role_b, numbers)
     return view
 
 
@@ -337,7 +460,7 @@ def valid_cached_explanation(value, names):
     """Only reuse pair verdicts that the report can safely consume."""
     if not isinstance(value, dict) or value.get("severity") not in SEVERITIES:
         return False
-    if not isinstance(value.get("failed_dimension"), str) or not isinstance(value.get("link_summary"), str):
+    if value.get("failed_dimension") not in (*DIMENSION_KEYS, "none") or not isinstance(value.get("link_summary"), str):
         return False
     if not isinstance(value.get("coherence_scores"), dict) or not isinstance(value.get("comparison"), dict):
         return False
@@ -370,7 +493,9 @@ def pair_cache_key(role_a, text_a, role_b, text_b, scores, adjacent):
     """The fingerprint of everything the AI is shown for a pair: same text and ratings, same key, so the same saved verdict."""
     view = _pair_view(role_a, text_a, role_b, text_b, adjacent)
     ratings = {key: round(value, 4) if isinstance(value, (int, float)) else value for key, value in coherence_scores(scores).items()}
-    return VerdictCache.fingerprint(role_a, role_b, bool(adjacent), view["text_a"], view["text_b"], ratings, bool(scores.get("numeric_applicable")))
+    focus = _focus_note(role_a, role_b, bool(scores.get("numeric_applicable")))   # part of the key only when the AI is shown it
+    return VerdictCache.fingerprint(role_a, role_b, bool(adjacent), view["text_a"], view["text_b"], ratings,
+                                    bool(scores.get("numeric_applicable")), *([focus] if focus else []))
 
 
 def _finish_explanation(result, role_a, text_a, role_b, text_b):
@@ -385,7 +510,7 @@ def _finish_explanation(result, role_a, text_a, role_b, text_b):
 
 
 async def explain_pair(role_a, text_a, role_b, text_b, scores, culprits_a, culprits_b, adjacent=True):
-    view = _pair_view(role_a, text_a, role_b, text_b, adjacent)
+    view = _pair_view(role_a, text_a, role_b, text_b, adjacent, bool(scores.get("numeric_applicable")))
     prompt = PAIR_PROMPT.format(rules=STRICT_RULES, a=role_a, b=role_b, **view,
                                 scores=json.dumps(coherence_scores(scores)),
                                 pair_score=scores.get("pair_score", scores["overall_coherence"]),
@@ -396,7 +521,7 @@ async def explain_pair(role_a, text_a, role_b, text_b, scores, culprits_a, culpr
             raw = await _generate(prompt)
             if not isinstance(raw, dict):   # an answer that is not an object says nothing: it must not read as "reviewed, no issue"
                 raise ValueError("the answer is not a JSON object")
-            result = normalize_explanation(raw, scores, role_a, text_a, role_b, text_b, adjacent)
+            result = await _settle_category(normalize_explanation(raw, scores, role_a, text_a, role_b, text_b, adjacent), raw, scores)
             break
         except gemini.GeminiQuotaExhausted:
             logger.warning("v7 Gemini quota exhausted; %s -> %s left unreviewed", role_a, role_b)
@@ -414,7 +539,8 @@ async def explain_pair(role_a, text_a, role_b, text_b, scores, culprits_a, culpr
 
 def _pair_block(item):
     """One numbered pair inside a batch prompt."""
-    view = _pair_view(item["role_a"], item["text_a"], item["role_b"], item["text_b"], item["adjacent"])
+    view = _pair_view(item["role_a"], item["text_a"], item["role_b"], item["text_b"], item["adjacent"],
+                      bool(item["scores"].get("numeric_applicable")))
     scores = item["scores"]
     return (f"=== PAIR {item['id']} ===\n"
             f"First section name: {item['role_a']}\nSecond section name: {item['role_b']}\n"
@@ -435,8 +561,10 @@ async def explain_batch(items):
     Each item: id, role_a, text_a, role_b, text_b, scores, culprits_a, culprits_b, adjacent."""
     if not items:
         return {}
+    from services.evidence import neutral
     prompt = BATCH_PROMPT.replace("{count}", str(len(items))).replace("{rules}", STRICT_RULES) \
         .replace("{pairs}", "\n".join(_pair_block(item) for item in items))
+    prompt = neutral(prompt)
     by_id = {str(item["id"]): item for item in items}
     for attempt in range(1, EXPLAIN_ATTEMPTS + 1):
         try:
@@ -451,6 +579,7 @@ async def explain_batch(items):
                     continue
                 try:
                     explanation = normalize_explanation(entry, item["scores"], item["role_a"], item["text_a"], item["role_b"], item["text_b"], item["adjacent"])
+                    explanation = await _settle_category(explanation, entry, item["scores"])
                     found[item["id"]] = _finish_explanation(explanation, item["role_a"], item["text_a"], item["role_b"], item["text_b"])
                 except Exception:
                     logger.exception("v7 batch answer for pair %s could not be read", item["id"])
@@ -577,7 +706,17 @@ async def check_subjects_batch(items, answered=None, confirm=False):
 async def explain_summary(flow, findings):
     data = [{"order": p["order"], "section_a": p["section_a"], "section_b": p["section_b"],
              "scores": p["scores"], "pair_score": p["pair_score"]} for p in flow if p["pair_score"] is not None]
-    prompt = SUMMARY_PROMPT.format(rules=STRICT_RULES, data=json.dumps({"pairs": data, "findings": findings}))
+    from services import scoring_profiles
+    rules = STRICT_RULES
+    if scoring_profiles.enabled("evidence_v1"):   # candidate profile, OFF by default: the summary may not say more than the reviews did
+        if not findings:
+            count = len(data)
+            return (f"The AI review did not confirm any inconsistency in the {count} section {'pair' if count == 1 else 'pairs'} "
+                    "it compared. This covers only those pairs, not the whole manuscript.")
+        data = [{key: pair[key] for key in ("order", "section_a", "section_b")} for pair in data]
+        findings = [{key: value for key, value in finding.items() if "score" not in key} for finding in findings]
+        rules = "Describe only the verified findings listed. Never state a problem, a mismatch or a variation that is not one of them."
+    prompt = SUMMARY_PROMPT.format(rules=rules, data=json.dumps({"pairs": data, "findings": findings}))
     try:
         raw = await _generate(prompt)
         summary = raw.get("summary") if isinstance(raw, dict) else None

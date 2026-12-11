@@ -296,3 +296,13 @@ def test_a_scan_refused_for_the_ai_quota_does_not_use_up_the_rate_limit(monkeypa
             asyncio.run(main._provision_analysis_run(main.ScanRequest(user_id="owner")))
         assert refused.value.status_code == 503
     assert counted == []
+
+
+def test_a_locked_preview_does_not_quote_the_paper_through_the_area_review():
+    from services import scan_access
+    result = {"access": {"unlocked": False}, "manuscript_sections": [], "manuscript_flow": [], "recommendations": [], "citations": [], "inconsistencies": [],
+              "ai_synthesis": {"summary": "s", "review_status": {"area_review": {"claim_support": {
+                  "status": "ran", "comparisons": [{"quote_a": "a private sentence", "quote_b": "another"}]}}}}}
+    view = scan_access.locked_scan_view(result)
+    assert view["ai_synthesis"]["review_status"]["area_review"]["claim_support"] == {"status": "ran", "comparisons": []}
+    assert result["ai_synthesis"]["review_status"]["area_review"]["claim_support"]["comparisons"]   # the stored report keeps them
