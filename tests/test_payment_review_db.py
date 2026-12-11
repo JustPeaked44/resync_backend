@@ -247,10 +247,17 @@ def test_a_rejected_purchase_keeps_its_reference_number(db):
         purchase(db, credits=5, reference="gc777")
 
 
-def test_card_purchases_have_no_reference_and_no_limit(db):
-    for _ in range(3):
-        assert purchase(db, credits=5, method="card")[1]["status"] == "paid"
-    assert balance(db) == 15
+def test_the_database_refuses_card_and_a_purchase_without_its_receipt(db):
+    raises(db, "PAYMENT_METHOD_NOT_ALLOWED",
+           "SELECT public.submit_instant_purchase(%s, %s, 5, 125.0, 'card', NULL, NULL, NULL, NULL)", db.student, str(uuid.uuid4()))
+    raises(db, "PAYMENT_METHOD_NOT_ALLOWED",
+           "SELECT public.submit_instant_purchase(%s, %s, 5, 125.0, 'simulated', NULL, 'REF1', NULL, 'x.png')", db.student, str(uuid.uuid4()))
+    raises(db, "PROOF_REQUIRED",
+           "SELECT public.submit_instant_purchase(%s, %s, 5, 125.0, 'gcash', 'gcash', NULL, NULL, 'x.png')", db.student, str(uuid.uuid4()))
+    raises(db, "PROOF_REQUIRED",
+           "SELECT public.submit_instant_purchase(%s, %s, 5, 125.0, 'gcash', 'gcash', 'REF1', NULL, '  ')", db.student, str(uuid.uuid4()))
+    assert one(db, "SELECT count(*) FROM public.pymt_txn WHERE user_id = %s", db.student) == 0
+    assert balance(db) == 0
 
 
 def test_the_guard_locks_the_money_and_the_decisions(db):

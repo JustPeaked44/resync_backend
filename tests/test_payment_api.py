@@ -214,7 +214,7 @@ def test_a_student_or_a_stranger_cannot_use_admin_routes(app):
             assert response.status_code == expected, (user, path, response.text)
     assert app.call("GET", f"/api/credits/payments/{txn}/proof", stranger).status_code == 404
     assert app.call("GET", f"/api/credits/payments/{txn}/proof", app.db.student).status_code == 200
-    forged = app.client.post("/api/credits/purchase", json={"credit_amount": 5},
+    forged = app.client.post("/api/credits/purchase", json={"credit_amount": 5, "method": "gcash"},
                              headers={"Authorization": f"Bearer {stranger}", "X-User-Id": app.db.student})
     assert forged.status_code == 403 and balance(app) == 0
 
@@ -250,9 +250,17 @@ def test_a_reference_number_is_refused_in_any_spacing_or_case(app):
         duplicate = buy(app, reference=reference)
         assert duplicate.status_code == 409 and "already used" in duplicate.json()["detail"], reference
     assert len(app.supabase.files) == 1   # the refused uploads were removed
-    assert buy(app, method="card").status_code == 200
-    assert buy(app, method="card").status_code == 200   # card purchases have no reference and no limit
-    assert balance(app) == 15
+    refused = buy(app, method="card")
+    assert refused.status_code == 422 and "Card payments are not available" in refused.json()["detail"]
+    assert balance(app) == 5   # the card attempt recorded nothing and added nothing
+
+
+def test_card_and_a_purchase_without_a_method_are_refused(app):
+    card = app.call("POST", "/api/credits/purchase", app.db.student, json={"credit_amount": 5, "method": "card"})
+    assert card.status_code == 422 and card.json()["detail"].startswith("Card payments are not available")
+    nothing = app.call("POST", "/api/credits/purchase", app.db.student, json={"credit_amount": 5})
+    assert nothing.status_code == 422
+    assert app.call("GET", "/api/credits/payments", app.db.student).json()["items"] == [] and balance(app) == 0
 
 
 def test_a_failed_upload_records_no_payment(app):
@@ -277,7 +285,7 @@ def test_unknown_or_malformed_payment_ids_are_not_found(app):
 
 def test_the_overview_and_the_filters_count_today_in_the_philippines(app):
     buy(app, reference="REF-3001")
-    buy(app, method="card")
+    buy(app, reference="REF-3002")
     today = dt.datetime.now(timezone(timedelta(hours=8))).date().isoformat()
     overview = app.call("GET", "/api/admin/overview", app.db.admin).json()
     assert overview["philippine_date"] == today

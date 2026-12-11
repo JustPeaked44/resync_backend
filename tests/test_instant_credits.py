@@ -297,11 +297,41 @@ def test_a_reference_with_too_few_characters_is_refused_before_anything_is_saved
     assert error.value.status == 422 and api.db.calls == [] and api.db.files == {}
 
 
-def test_card_purchases_have_no_limit_on_how_many_wait_for_review(api):
+CARD_MESSAGE = "Card payments are not available. Pay by GCash or bank transfer and attach the receipt."
+
+
+def test_card_is_refused_at_the_api_and_nothing_is_recorded(api):
     api.db.answers["submit_instant_purchase"] = {"status": "paid", "credited": True, "balance": 5}
-    for _ in range(7):
-        assert api.call("POST", "/api/credits/purchase", STUDENT, json={"credit_amount": 5}).status_code == 200
-    assert len([name for name, _ in api.db.calls if name == "submit_instant_purchase"]) == 7
+    response = api.call("POST", "/api/credits/purchase", STUDENT, json={"credit_amount": 5, "method": "card"})
+    assert response.status_code == 422 and response.json()["detail"] == CARD_MESSAGE
+    assert [name for name, _ in api.db.calls] == [] and api.db.files == {}
+    with pytest.raises(PaymentError) as error:
+        asyncio.run(payment_service.submit(STUDENT, 5, "card"))
+    assert error.value.status == 422 and str(error.value) == CARD_MESSAGE and api.db.calls == []
+
+
+def test_a_purchase_with_no_method_is_refused_not_treated_as_card(api):
+    response = api.call("POST", "/api/credits/purchase", STUDENT, json={"credit_amount": 5})
+    assert response.status_code == 422 and api.db.calls == []
+    unknown = api.call("POST", "/api/credits/purchase", STUDENT, json={"credit_amount": 5, "method": "paypal"})
+    assert unknown.status_code == 422 and api.db.calls == []
+
+
+def test_gcash_or_bank_transfer_without_a_receipt_is_refused(api):
+    for method in ("gcash", "bank_transfer"):
+        response = api.call("POST", "/api/credits/purchase", STUDENT, json={"credit_amount": 5, "method": method})
+        assert response.status_code == 422 and api.db.calls == [], method
+
+
+def test_the_migration_carries_the_database_guard_against_card_and_missing_receipts():
+    guard = ("IF p_provider IS DISTINCT FROM 'gcash' AND p_provider IS DISTINCT FROM 'bank_transfer' THEN\n"
+             "        RAISE EXCEPTION 'PAYMENT_METHOD_NOT_ALLOWED'")
+    receipt = "IF coalesce(btrim(p_reference), '') = '' OR coalesce(btrim(p_file_path), '') = '' THEN"
+    for name in ("020_instant_credits.sql", "migration.sql", "migration_full_019_020.sql"):
+        text = (MIGRATIONS / name).read_text(encoding="utf-8")
+        assert guard in text and receipt in text and "RAISE EXCEPTION 'PROOF_REQUIRED'" in text, name
+        body = text[text.index("CREATE OR REPLACE FUNCTION public.submit_instant_purchase"):]
+        assert body.index("PAYMENT_METHOD_NOT_ALLOWED") < body.index("INSERT INTO public.pymt_txn"), name
 
 
 # ----------------------------------------------------------------------------------------------------------------------------

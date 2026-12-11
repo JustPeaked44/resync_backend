@@ -371,6 +371,13 @@ CREATE OR REPLACE FUNCTION public.submit_instant_purchase(p_user_id uuid, p_pymt
     p_provider text, p_proof_method text, p_reference text, p_payer_name text, p_file_path text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE v_balance integer; v_error text; BEGIN
+    -- Defense in depth: no card purchase, and every purchase carries its receipt. Nothing is saved when this raises.
+    IF p_provider IS DISTINCT FROM 'gcash' AND p_provider IS DISTINCT FROM 'bank_transfer' THEN
+        RAISE EXCEPTION 'PAYMENT_METHOD_NOT_ALLOWED' USING ERRCODE = 'P0001';
+    END IF;
+    IF coalesce(btrim(p_reference), '') = '' OR coalesce(btrim(p_file_path), '') = '' THEN
+        RAISE EXCEPTION 'PROOF_REQUIRED' USING ERRCODE = 'P0001';
+    END IF;
     INSERT INTO public.pymt_txn (pymt_txn_id, user_id, pymt_txn_status, pymt_txn_credits, pymt_txn_amount, pymt_txn_provider,
         pymt_txn_needs_review, pymt_txn_review_state, pymt_txn_proof_method, pymt_txn_proof_reference, pymt_txn_proof_payer_name,
         pymt_txn_proof_file_path, pymt_txn_proof_uploaded_at)

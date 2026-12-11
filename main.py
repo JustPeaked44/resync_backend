@@ -2563,7 +2563,8 @@ class PurchaseProof(BaseModel):
 
 class PurchaseRequest(BaseModel):
     credit_amount: int = Field(..., gt=0, le=100)
-    method: str = Field(default="card", pattern="^(card|gcash|bank_transfer)$")
+    # Required. "card" is read so the service can refuse it with the reason; card payments are not available.
+    method: str = Field(..., pattern="^(card|gcash|bank_transfer)$")
     proof: Optional[PurchaseProof] = None
 
 

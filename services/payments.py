@@ -19,8 +19,9 @@ logger = logging.getLogger("resync.payments")
 
 PHILIPPINE_TIME = timezone(timedelta(hours=8))   # the day boundary for "today" and date filters
 PACKAGES = {1: 25.0, 5: 25.0, 20: 22.5, 50: 20.0}   # credits -> price per credit (PHP); the server decides the price
-METHODS = ("card", "gcash", "bank_transfer")
-PROOF_METHODS = ("gcash", "bank_transfer")
+METHODS = ("gcash", "bank_transfer")   # the only ways to pay: each comes with a receipt that an administrator reviews
+PROOF_METHODS = METHODS
+CARD_REFUSED = "Card payments are not available. Pay by GCash or bank transfer and attach the receipt."
 PROOF_BUCKET = "payment-proofs"
 PROOF_MAX_BYTES = 2 * 1024 * 1024
 PROOF_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "application/pdf": "pdf"}
@@ -141,8 +142,10 @@ class PaymentService:
         """Records the purchase with its proof and adds its credits, in one database call."""
         if credit_amount not in PACKAGES:
             raise PaymentError("Choose one of the credit packages.")
+        if method == "card":
+            raise PaymentError(CARD_REFUSED, 422)
         if method not in METHODS:
-            raise PaymentError("Unknown payment method.")
+            raise PaymentError("Unknown payment method.", 422)
         if method in PROOF_METHODS and not proof:
             raise PaymentError("Attach the proof of payment: a screenshot or PDF of the receipt.")
         raw = decode_proof(proof["content_type"], proof["proof_data"]) if method in PROOF_METHODS else None
@@ -176,6 +179,10 @@ class PaymentService:
             raise
         except Exception as error:
             text = str(error)
+            if "PAYMENT_METHOD_NOT_ALLOWED" in text:
+                raise PaymentError(CARD_REFUSED, 422)
+            if "PROOF_REQUIRED" in text:
+                raise PaymentError("Attach the proof of payment: a screenshot or PDF of the receipt.", 422)
             if "pymt_txn_reference_once" in text:
                 raise PaymentError("This reference number was already used for another payment.", 409)
             if "submit_instant_purchase" in text or "PGRST202" in text or "pymt_txn_review_state" in text:

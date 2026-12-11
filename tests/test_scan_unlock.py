@@ -150,7 +150,21 @@ class _Table:
 
 class _Wallet:
     def __init__(self):
-        self.tables, self.balance, self.purchases = {}, 0, []
+        self.tables, self.balance, self.purchases, self.files = {}, 0, [], {}
+
+    @property
+    def storage(self):
+        return self
+
+    def from_(self, bucket):
+        return self
+
+    def upload(self, path, data, options):
+        self.files[path] = data
+
+    def remove(self, paths):
+        for path in paths:
+            self.files.pop(path, None)
 
     def table(self, name):
         return _Table(self, name)
@@ -183,8 +197,11 @@ def wallet(monkeypatch):
     return db
 
 
+RECEIPT = {"reference_number": "GC-20-20", "content_type": "image/png", "proof_data": "iVBORw0KGgo="}
+
+
 def test_a_purchase_is_recorded_for_review_and_its_credits_are_added_at_once(wallet):
-    result = asyncio.run(payments.payment_service.submit("user", 20, "card"))
+    result = asyncio.run(payments.payment_service.submit("user", 20, "gcash", RECEIPT))
     assert result["amount"] == 450.0 and result["status"] == "approved" and result["checkout_reference"].startswith("RS-")
     assert result["review_state"] == "unreviewed" and result["balance"] == 20
     row = wallet.tables["pymt_txn"][0]
@@ -194,7 +211,7 @@ def test_a_purchase_is_recorded_for_review_and_its_credits_are_added_at_once(wal
 
 def test_the_price_cannot_be_chosen_by_the_buyer(wallet):
     with pytest.raises(payments.PaymentError):
-        asyncio.run(payments.payment_service.submit("user", 7, "card"))   # not a package
+        asyncio.run(payments.payment_service.submit("user", 7, "gcash", RECEIPT))   # not a package
     assert wallet.balance == 0 and wallet.tables.get("pymt_txn", []) == []
 
 
@@ -207,7 +224,8 @@ def test_gcash_and_bank_purchases_need_a_proof(wallet):
 
 def test_the_endpoint_refuses_someone_elses_account(wallet):
     with pytest.raises(HTTPException) as exc:
-        asyncio.run(main.purchase_credits(main.PurchaseRequest(credit_amount=5), x_user_id="victim", authenticated_user_id="me"))
+        asyncio.run(main.purchase_credits(main.PurchaseRequest(credit_amount=5, method="gcash"), x_user_id="victim",
+                                          authenticated_user_id="me"))
     assert exc.value.status_code in (401, 403)
 
 
