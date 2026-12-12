@@ -135,35 +135,26 @@ def test_balance_uses_ledger_rpc_and_a_purchase_is_filed_under_the_buyer(monkeyp
     class DB:
         def rpc(self, name, args):
             calls.append((name, args))
-            return self
+            data = 7 if name == "get_credit_balance" else {"status": "paid", "credited": True, "balance": 12}
+            return SimpleNamespace(execute=lambda: SimpleNamespace(data=data))
 
         def table(self, name):
-            assert name == "pymt_txn"
-            return self
+            raise AssertionError("a purchase is written by the database function, never by a table insert")
 
-        def insert(self, payload):
-            calls.append(("insert", payload))
-            return self
-
-        def select(self, *_):
-            calls.append(("select", None))
-            return self
-
-        def eq(self, *_):
-            return self
-
-        def execute(self):
-            return SimpleNamespace(data=7 if calls and calls[-1][0] == "get_credit_balance" else [])
+        storage = SimpleNamespace(from_=lambda bucket: SimpleNamespace(upload=lambda *a: None, remove=lambda *a: None))
 
     monkeypatch.setattr(credits.DatabasePersistenceService, "get_client", DB)
     monkeypatch.setattr(credits, "CREDITS_ENABLED", True)
     from services import payments
+    monkeypatch.setattr(payments, "CREDITS_ENABLED", True)
     assert asyncio.run(credits.CreditsService.get_balance("owner")) == 7
-    result = asyncio.run(payments.payment_service.submit("owner", 5, "card"))
+    receipt = {"reference_number": "GC-55-55", "content_type": "image/png", "proof_data": "iVBORw0KGgo="}
+    result = asyncio.run(payments.payment_service.submit("owner", 5, "gcash", receipt))
     assert calls[0] == ("get_credit_balance", {"p_user_id": "owner"})
-    inserted = next(payload for kind, payload in calls if kind == "insert")
-    assert inserted["user_id"] == "owner" and "subscription_id" not in inserted and inserted["pymt_txn_needs_review"]
-    assert result["amount"] == 125.0 and result["credit_amount"] == 5
+    name, args = calls[1]
+    assert name == "submit_instant_purchase" and args["p_user_id"] == "owner" and "subscription_id" not in args
+    assert args["p_credits"] == 5 and args["p_provider"] == "gcash" and args["p_amount"] == 125.0
+    assert result["amount"] == 125.0 and result["credit_amount"] == 5 and result["balance"] == 12 and result["status"] == "approved"
 
 
 def test_notification_uses_registered_player_and_reports_push_delivery(monkeypatch):

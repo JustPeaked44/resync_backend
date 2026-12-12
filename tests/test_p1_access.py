@@ -8,12 +8,16 @@ def _payment_stubs(monkeypatch):
         return "user-b"
     async def submit(*args):
         return {"pymt_txn_id": "own-transaction", "checkout_reference": "fake", "amount": 125,
-                "credit_amount": 5, "balance": 0, "method": "card", "status": "pending"}
+                "credit_amount": 5, "balance": 5, "method": "gcash", "status": "approved", "review_state": "unreviewed"}
     main.app.dependency_overrides[main.get_authenticated_user_id] = user
     monkeypatch.setattr(main.payment_service, "submit", submit)
 
 
-@pytest.mark.parametrize("path,payload", [("/api/credits/purchase", {"credit_amount": 5})])
+RECEIPT = {"credit_amount": 5, "method": "gcash", "proof": {"reference_number": "GC-1234", "content_type": "image/png",
+                                                            "proof_data": "iVBORw0KGgo="}}
+
+
+@pytest.mark.parametrize("path,payload", [("/api/credits/purchase", RECEIPT)])
 def test_simulated_payments_can_be_switched_off(monkeypatch, path, payload):
     _payment_stubs(monkeypatch)
     monkeypatch.setenv("SIMULATED_PAYMENTS_ENABLED", "false")
@@ -24,13 +28,17 @@ def test_simulated_payments_can_be_switched_off(monkeypatch, path, payload):
         main.app.dependency_overrides.clear()
 
 
-@pytest.mark.parametrize("path,payload", [("/api/credits/purchase", {"credit_amount": 5})])
+RECEIPT = {"credit_amount": 5, "method": "gcash", "proof": {"reference_number": "GC-1234", "content_type": "image/png",
+                                                            "proof_data": "iVBORw0KGgo="}}
+
+
+@pytest.mark.parametrize("path,payload", [("/api/credits/purchase", RECEIPT)])
 def test_simulated_payments_stay_on_by_default(monkeypatch, path, payload):
     _payment_stubs(monkeypatch)
     monkeypatch.delenv("SIMULATED_PAYMENTS_ENABLED", raising=False)
     try:
         response = TestClient(main.app).post(path, json=payload, headers={"X-User-Id": "user-b"})
-        assert response.status_code == 200 and response.json()["status"] == "pending"
+        assert response.status_code == 200 and response.json()["status"] == "approved"
     finally:
         main.app.dependency_overrides.clear()
 
