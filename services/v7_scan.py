@@ -1239,7 +1239,7 @@ def apply_figure_conflicts(flow, sections):
         explanation["reference_list"].append({"section": a["name"], "sentence": sentence_a})
         explanation["recommendations"].append({
             "section": b["name"], "original_sentence": sentence_b, "recommended_revision": fixed, "kind": "edit",
-            "issue": f"This section reports {number_b:,} {group} but {a['name']} reports {number_a:,}. Use the correct number in both places.",
+            "issue": f"{number_b:,} {group} here, but {number_a:,} in {a['name']}. Use the correct number in both places.",
             "category": "numeric",
             "source": "Headcount check: the number of participants is compared across the two parts (fixed rule)"})
         charge_dimension(explanation, "numeric_consistency", "Moderate")
@@ -1309,8 +1309,8 @@ def apply_stat_conflicts(flow, sections):
         explanation["reference_list"].append({"section": ref_section["name"], "sentence": ref_sentence})
         explanation["recommendations"].append({
             "section": fix_section["name"], "original_sentence": fix_sentence, "recommended_revision": fixed, "kind": "edit",
-            "issue": (f"This sentence reports {say(wrong)} = {value}, but {ref_section['name'].title()} reports {say(right)} = {value} for the "
-                      f"same test. Check which is correct and use it in both places."),
+            "issue": (f"This sentence reports {say(wrong)} = {value}; {ref_section['name'].title()} reports {say(right)} = {value}. "
+                      f"Use the correct one in both places."),
             "category": "numeric",
             "source": "Statistics check: the same test result is compared across the two parts (fixed rule)"})
         charge_dimension(explanation, "numeric_consistency", "Minor")
@@ -1443,8 +1443,7 @@ def apply_words_digits_conflicts(flow, sections):
                 "why": f'The words say {value:,} ("{words}") but the digits say {digits}.'})
             explanation["recommendations"].append({
                 "section": section["name"], "original_sentence": sentence, "recommended_revision": fixed, "kind": "edit",
-                "issue": (f'"{words}" means {value:,}, but the digits in brackets say {digits}. Check which is correct and make the words '
-                          f"and the digits the same."),
+                "issue": f'"{words}" is {value:,}, but the digits say {digits}. Make them match.',
                 "category": "numeric",
             "source": "Number check: the number in words is compared with its digits (fixed rule)"})
             charge_dimension(explanation, "numeric_consistency", "Minor")
@@ -1575,8 +1574,7 @@ def apply_causal_claim_conflicts(flow, sections, roles):
         if fixed:
             explanation["recommendations"].append({
                 "section": name, "original_sentence": sentence, "recommended_revision": fixed, "kind": "edit",
-                "issue": ("A correlational study can show that two things are related, not that one affects the other. Describe it as a "
-                          "relationship, as the methods and the conclusion do."),
+                "issue": "A correlational study shows a relationship, not an effect. Describe it as a relationship.",
                 "category": "claims",
             "source": "Design check: an effect claimed in a correlational study (fixed rule)"})
         charge_dimension(explanation, "claim_support", "Moderate")
@@ -1673,7 +1671,7 @@ def apply_nonsignificant_claim_conflicts(flow, sections):
             explanation["recommendations"].append({
                 "section": section["name"], "original_sentence": sentence, "kind": "note",
                 "recommended_revision": f"Say that this result was not statistically significant ({p_text}) and do not explain it as a link.",
-                "issue": f"With {p_text} the relationship is not significant, so it cannot be described as a link or an influence.",
+                "issue": f"{p_text} is not significant. Do not call it a link or an influence.",
                 "action": "Report it as not significant instead of explaining it.", "category": "numeric",
                 "source": "p-value check: a result above p = 0.05 is not read as a relationship (fixed rule)"})
             charge_dimension(explanation, "numeric_consistency", "Minor")
@@ -1725,18 +1723,18 @@ def apply_version_conflicts(flow, sections, roles=None):
             continue
         explanation = pair["explanation"] or _empty_explanation()
         listed = ", ".join(f'{value:g} in "{sections[place[0]]["name"]}"' for value, place in ordered)
-        why = f"The paper gives different minimum {platform} versions: {listed}. They cannot all be the minimum."
+        why = f"The minimum {platform} version differs: {listed}."
         what = f"Different minimum {platform} versions"
         for index, quote in sides:
             explanation["highlighted_inconsistencies"].append({
                 "section": sections[index]["name"], "quote": quote, "what": what, "why": why, "source": "version check",
                 **({"within": True} if sides[0][0] == sides[1][0] else {})})
         explanation["reference_list"].append({"section": sections[sides[0][0]]["name"], "sentence": sides[0][1]})
-        fix = f"Check which minimum {platform} version is correct and write that one in every place."
+        fix = f"Use one minimum {platform} version everywhere."
         explanation["recommendations"].append({
             "section": sections[sides[1][0]]["name"], "original_sentence": sides[1][1], "kind": "note", "recommended_revision": fix,
             "action": fix, "issue": why, "category": "numeric",
-            "source": "Version check: minimum versions stated in the paper do not match (fixed rule)"})
+            "source": "Version check (fixed rule)"})
         explanation.setdefault("version_quotes", []).extend(place[1] for _, place in ordered)
         charge_dimension(explanation, "numeric_consistency", VERSION_SEVERITY)
         pair["numeric_applicable"] = True
@@ -1758,7 +1756,7 @@ def apply_significance_conflicts(flow, sections):
                 "why": f"The sentence calls the results significant, but it reports {p_text}, which is above the 0.05 level."})
             explanation["recommendations"].append({
                 "section": section["name"], "original_sentence": sentence, "recommended_revision": revision, "kind": "edit",
-                "issue": f"{p_text} is above 0.05, so that result is not statistically significant. Report it as not significant.",
+                "issue": f"{p_text} is above 0.05: not statistically significant. Report it that way.",
                 "category": "numeric",
             "source": "p-value check: a result called significant is compared with its p-value (fixed rule)"})
             charge_dimension(explanation, "numeric_consistency", "Moderate")
@@ -1798,10 +1796,9 @@ def apply_objective_conflicts(flow, sections, roles, general):
             explanation["highlighted_inconsistencies"][-1]["searched"] = result["sections"]["results"] + result["sections"]["conclusion"]
         explanation["recommendations"].append({
             "section": aim["section"], "original_sentence": aim["quote"], "kind": "note",
-            "recommended_revision": f'Report what the study found about "{aim["text"]}" in the Results and answer it in the Conclusion, '
-                                    f"or remove it from the objectives if it was not studied.",
-            "issue": f'{label} asks about "{aim["text"]}", but no result or conclusion answers it. Every objective must be answered.',
-            "action": f'Answer {label[0].lower() + label[1:]} in the Results and the Conclusion, or remove it.',
+            "recommended_revision": f"Report the result for this objective in the Results and the Conclusion, or remove the objective.",
+            "issue": f"{label} is not answered in the Results or the Conclusion.",
+            "action": "Report the result for this objective in the Results and the Conclusion, or remove the objective.",
             "category": "objectives",
             "source": "Objective trace: each objective is looked for in the Results, Discussion and Conclusion (fixed rule)"})
         charge_dimension(explanation, "objectives_alignment", "Moderate")
@@ -2135,6 +2132,9 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
         if scoring_profiles.enabled("evidence_v1"):
             from services import objective_check
             objective_status = await objective_check.apply(flow, sections, roles or {})
+        if scoring_profiles.enabled("proof_v1"):   # candidate profile, OFF by default: a copy-ready sentence, not only a note
+            from services import fix_sentences
+            await fix_sentences.write(flow, sections, roles)
         if whole_paper_scanned:
             apply_missing_part_conflicts(flow, sections, roles)   # results reported with no Methodology, or never concluded
         # Always run (one request): without it a pair rated very low that the AI cleared is scored from its rating alone and shows as

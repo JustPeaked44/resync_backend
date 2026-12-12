@@ -195,3 +195,29 @@ def test_the_abstract_pairs_are_held_only_without_the_strict_profile(monkeypatch
     monkeypatch.setenv("SCORING_PROFILES", "evidence_v1,proof_v1")
     assert not evidence.is_provisional("abstract", "methodology") and not evidence.is_provisional("introduction", "conclusion")
 
+
+
+def test_a_finding_with_no_fix_gets_a_written_sentence_that_is_checked(monkeypatch):
+    import asyncio
+    from services import fix_sentences, objective_check
+    monkeypatch.setenv("SCORING_PROFILES", "applicability_v1,proof_v1")
+    sections = [{"name": "introduction", "text": "Resync checks manuscripts for plagiarism and grammar."},
+                {"name": "methodology", "text": "Resync compares each section with the others using language models."}]
+    pair = {"order": 1, "index_a": 0, "index_b": 1, "section_a": "introduction", "section_b": "methodology", "severity": "Critical",
+            "explanation": {"severity": "Critical", "failed_dimension": "methodology_fit", "recommendations": [], "reference_list": [],
+                            "highlighted_inconsistencies": [
+                                {"section": "introduction", "quote": sections[0]["text"], "what": "different aim", "why": "The aim differs."},
+                                {"section": "methodology", "quote": sections[1]["text"], "what": "x", "why": "y"}]}}
+    answers = iter([{"fixes": [{"id": 1, "revision": "Resync compares each section with the others for consistency."}]},
+                    {"fixes": [{"id": 1, "revision": sections[1]["text"]}]}, {"fixes": [{"id": 1, "revision": "word " * 80}]}])
+
+    async def ask(prompt):
+        return next(answers)
+    monkeypatch.setattr(objective_check, "_ask", ask)
+    roles = {"introduction": "introduction", "methodology": "methodology"}
+    assert asyncio.run(fix_sentences.write([pair], sections, roles)) == 1
+    card = pair["explanation"]["recommendations"][0]
+    assert card["section"] == "methodology" and card["kind"] == "edit" and card["original_sentence"] == sections[1]["text"]
+    pair["explanation"]["recommendations"].clear()
+    assert asyncio.run(fix_sentences.write([pair], sections, roles)) == 0     # the same sentence is not a fix
+    assert asyncio.run(fix_sentences.write([pair], sections, roles)) == 0     # a long rewrite is not accepted

@@ -75,9 +75,3 @@ def test_the_review_is_told_the_expected_evidence_of_its_own_parts_only():
     note = v7_explain._focus_note("A", "B", True)
     assert 'For "claim_support"' in note and 'For "numeric_consistency"' in note and 'For "methodology_fit"' not in note
 
-
-def test_each_recommendation_says_why_its_area_matters():
-    items = [{"category": c, "issue": "x"} for c in ("objectives", "methodology", "numeric", "claims")]
-    understanding.why_it_matters(items)
-    understanding.why_it_matters(items)
-    assert len({i["issue"] for i in items}) == 4 and all(i["issue"].count("Why it matters") == 1 for i in items)

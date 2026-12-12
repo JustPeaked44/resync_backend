@@ -1005,9 +1005,6 @@ async def _execute_scan_pipeline(
         from services import coverage as _coverage
         breakdown, verified_overall = _coverage.finalize(breakdown, manuscript_flow, review_status)
         no_verified_score, overall_score = verified_overall is None, verified_overall or 0.0
-    if _profiles.enabled("understanding_v1"):
-        from services import understanding as _understanding
-        _understanding.why_it_matters(recommendations)
     revision_record = None
     outcome = (review_status or {}).pop("revision", None)
     if outcome is not None and previous_report:

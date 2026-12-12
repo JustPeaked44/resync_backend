@@ -28,4 +28,4 @@ def test_the_card_marks_the_findings_and_names_the_objective(monkeypatch):
     assert card["section"] == "results and discussion"
     assert card["original_sentence"] == "Attendance stayed high across the whole term."
     assert card["evidence_sentence"] == STUDY[0]["text"]
-    assert "reading level" in card["action"]
+    assert card["action"] == "Report the result for this objective here, or remove the objective."

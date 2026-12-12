@@ -173,11 +173,9 @@ async def apply(flow, sections, roles) -> str:
             logger.warning("Objective %s has a gap but no compared pair to record it on", objective["number"])
             continue
         where = " or the ".join(PART_NAME[part] for part in finding["missing"])
-        extra = " It is reported only in the Methodology." if finding["in_methods"] and "findings" in finding["missing"] else ""
-        why = f"This objective is not answered in the {where}.{extra}"
-        if finding["in_methods"] and reference:
-            why += f' The paper says it was pursued: "{" ".join(reference["sentence"].split())}"'
-        fix = f"State in the {where} what was obtained for this objective, or revise the objective."
+        extra = " Only the Methodology mentions it." if finding["in_methods"] and "findings" in finding["missing"] else ""
+        why = f"Not answered in the {where}.{extra}"
+        fix = f"Report the result for this objective in the {where}, or remove the objective."
         explanation = pair["explanation"] or v7_scan._empty_explanation()
         explanation["highlighted_inconsistencies"].append({"section": objective["section"], "quote": objective["quote"],
                                                            "what": why, "why": why, "source": "objective check",
@@ -188,14 +186,13 @@ async def apply(flow, sections, roles) -> str:
         place = _add_after(sections[target].get("text"), marked)
         if place:
             marked.add(place)
-            fix = (f'Add after the highlighted sentence what was obtained for this objective: "{" ".join(objective["quote"].split())}" '
-                   "Or revise the objective.")
+            fix = "Report the result for this objective here, or remove the objective."
         explanation["recommendations"].append({
             "section": sections[target]["name"] if place else objective["section"],
             "original_sentence": place or objective["quote"], "evidence_sentence": objective["quote"] if place else None,
             "kind": "note", "recommended_revision": fix,
             "issue": why, "action": fix, "category": "objectives",
-            "source": "Objective check: the AI read each part for each objective, and a second reading confirmed the gap"})
+            "source": "Objective check"})
         if reference and reference["section"] in (pair["section_a"], pair["section_b"]):
             explanation["reference_list"].append({"section": reference["section"], "sentence": reference["sentence"]})
         v7_scan.charge_dimension(explanation, "objectives_alignment", finding["severity"])

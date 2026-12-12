@@ -73,7 +73,7 @@ def test_an_unanswered_objective_is_a_quoted_moderate_finding_with_a_note_and_it
     _, recommendations = flatten_explanations(flow, sections)
     notes = [r for r in recommendations if r["kind"] == "note"]
     assert len(notes) == 2 and all(r["found_by"].startswith("Objective trace") for r in notes)
-    assert "marital status" in notes[0]["recommended_revision"] and notes[0]["original_sentence"] == "1.3. marital status?"
+    assert notes[0]["recommended_revision"].startswith("Report the result for this objective") and notes[0]["original_sentence"] == "1.3. marital status?"
 
 
 def test_a_whole_paper_with_answered_objectives_is_not_flagged():

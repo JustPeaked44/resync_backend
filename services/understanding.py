@@ -4,7 +4,6 @@
    names, and for a part the template asks for that no heading names, the sections that are that part under other words.
 2. A section whose heading says nothing ("body") is read by the AI once and given one of the known parts, only when it quotes a
    sentence of that section as the reason. Nothing else about the section changes.
-3. why_it_matters() adds, to each recommendation, why a problem of its area matters.
 
 The heading words and the sentences are design choices, pending expert validation.
 """
@@ -34,11 +33,6 @@ other. Answer other when you are not sure. Return JSON with the key "sections": 
 <sections>
 {sections}
 </sections>"""
-WHY = {"objectives": "Why it matters: the reader judges the study by whether it answers the problem and aims it set out.",
-       "methodology": "Why it matters: results can only be trusted if the methods described could and did produce them.",
-       "numeric": "Why it matters: two different values for one thing leave the reader unable to tell which is true.",
-       "claims": "Why it matters: a statement the findings do not support overstates what the study showed."}
-
 
 def role_of_heading(heading: str):
     phrase = _heading_phrase(heading)
@@ -76,9 +70,3 @@ async def classify(sections: List[Dict[str, Any]], roles: Dict[str, str]):
             section["role"] = roles[section["name"]] = row["part"]
     return sections, roles
 
-
-def why_it_matters(recommendations: List[Dict[str, Any]]) -> None:
-    for item in recommendations:
-        line = WHY.get(item.get("category"))
-        if line and line not in (item.get("issue") or ""):
-            item["issue"] = f"{(item.get('issue') or '').rstrip()} {line}".strip()
