@@ -359,7 +359,7 @@ def _finalize_verified(breakdown, flow, status):
             state, note = "inconsistency", "A confirmed problem lowered this score."
             if failed or done < len(eligible):
                 note += " Part of the review did not finish, so there may be more."
-        elif eligible and 0 < done < len(eligible) and not evaluated:
+        elif eligible and done < len(eligible) and (done or proof):   # part of the area was never checked: no perfect score for it
             state, note = "partial", f"Partially checked: {done} of {len(eligible)} pairings."
         elif not proof and not evaluated and (failed or done < len(eligible)):
             state, note = "incomplete", "Not verified: the scan did not finish this area. Scan again."
@@ -396,4 +396,15 @@ def _finalize_verified(breakdown, flow, status):
                              "note": note, "verified_only": True,
                              **({"applicable": False} if note.startswith("Not applicable") else {}),
                              "pairings": rows}
-    return breakdown, (v7_scan.overall_from(counted) if counted else None)
+    # An area that was not fully checked leaves the whole paper without an overall score: the others alone would overstate it.
+    unfinished = any(entry["coverage"]["state"] in ("incomplete", "partial") for entry in breakdown.values())
+    if not counted or unfinished:
+        return breakdown, None
+    from services import scoring_profiles
+    if not scoring_profiles.enabled("penalty_v1"):
+        return breakdown, v7_scan.overall_from(counted)
+    # Owner decision 2026-12-13: the overall loses every point found (1, 5, 15). Averaging the areas shrank each to a quarter.
+    for entry in breakdown.values():
+        entry["coverage"]["overall"] = "deductions"
+    lost = sum(d["points"] for entry in breakdown.values() for d in entry.get("deductions") or [])
+    return breakdown, float(max(0.0, 100 - lost))

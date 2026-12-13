@@ -2,7 +2,8 @@
 from services import coverage, v7_explain, v7_scan
 
 
-def test_only_the_lowest_rated_pairs_are_reviewed_and_added_pairs_are_kept():
+def test_only_the_lowest_rated_pairs_are_reviewed_and_added_pairs_are_kept(monkeypatch):
+    monkeypatch.setattr(v7_scan, "REVIEW_PAIR_LIMIT", 20)
     pairs = [{"order": n, "scores": {"overall_coherence": n / 100}} for n in range(30)]
     pairs[29]["user_included"] = True
     kept = v7_scan.limit_reviews(pairs)
@@ -10,7 +11,8 @@ def test_only_the_lowest_rated_pairs_are_reviewed_and_added_pairs_are_kept():
     assert sum(bool(p.get("not_selected")) for p in pairs) == 10 and pairs[28]["not_selected"]
 
 
-def test_a_key_pair_keeps_its_place_whatever_the_model_says():
+def test_a_key_pair_keeps_its_place_whatever_the_model_says(monkeypatch):
+    monkeypatch.setattr(v7_scan, "REVIEW_PAIR_LIMIT", 20)
     pairs = [{"order": n, "scores": {"overall_coherence": n / 100}} for n in range(30)]
     assert pairs[29] in v7_scan.limit_reviews(pairs, [pairs[29]])
 
@@ -221,3 +223,25 @@ def test_a_finding_with_no_fix_gets_a_written_sentence_that_is_checked(monkeypat
     pair["explanation"]["recommendations"].clear()
     assert asyncio.run(fix_sentences.write([pair], sections, roles)) == 0     # the same sentence is not a fix
     assert asyncio.run(fix_sentences.write([pair], sections, roles)) == 0     # a long rewrite is not accepted
+
+
+def test_an_area_that_did_not_finish_leaves_no_overall_score(monkeypatch):
+    from services import coverage
+    monkeypatch.setenv("SCORING_PROFILES", "applicability_v1,proof_v1")
+    pair = {"order": 1, "section_a": "findings", "section_b": "conclusion", "severity": None,
+            "roles": {"section_a": "results", "section_b": "conclusion"}, "scores": {"overall_coherence": 0.5}}
+    breakdown = {name: {"score": 100, "items": 0, "deductions": []} for name in coverage.NAMES.values()}
+    out, overall = coverage._finalize_verified(breakdown, [pair], {"area_review": {}})
+    assert overall is None and all(entry["score"] == "N/A" for entry in out.values())
+
+
+
+def test_the_overall_loses_every_point_found(monkeypatch):
+    from services import coverage
+    monkeypatch.setenv("SCORING_PROFILES", "applicability_v1,proof_v1,penalty_v1")
+    breakdown = {name: {"score": 100, "items": 0, "deductions": []} for name in coverage.NAMES.values()}
+    for name, points in zip(list(breakdown)[:2], (15.0, 5.0)):
+        breakdown[name].update(score=100 - points, deductions=[{"points": points, "severity": "x"}])
+    area = {part: {"status": "completed", "comparisons": []} for part in coverage.NAMES}
+    out, overall = coverage._finalize_verified(breakdown, [], {"area_review": area})
+    assert overall == 80.0

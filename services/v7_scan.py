@@ -33,10 +33,9 @@ CONTRADICTION_CREDIT = {"Critical": 0.0, "Moderate": 0.25, "Minor": 0.5}
 # (The weak-link rule that charged a neighbouring pair rated below CHECK_PASS_AT was removed with the neighbour checks, 2026-12-09.)
 # scoring-2026-12-02.4 (owner decision 2026-12-02): every check earns 1.0, 0.5, 0.25 or 0.0, never a credit in between.
 CREDIT_LEVELS = (0.0, 0.25, 0.5)   # what a check that is not perfect and not graded can earn
-# Profile penalty_v1 (OFF by default): points each verified finding takes off its area. Source: Freitag et al. (2021, TACL
-# 9:1460-1474), who weigh Minor 1 and Major (our Moderate) 5 and left the Critical level out. A Critical finding is therefore
-# weighed as Major (owner decision 2026-12-10: no peer-reviewed source was found for a higher weight). Translation quality, not theses.
-PENALTY_POINTS = {"Critical": 5.0, "Moderate": 5.0, "Minor": 1.0}
+# Profile penalty_v1: points each verified finding takes off its area. Minor 1 and Moderate 5 follow Freitag et al. (2021, TACL
+# 9:1460-1474; translation quality, not theses). Critical 15 is the owner's decision (2026-12-13), not from that source.
+PENALTY_POINTS = {"Critical": 15.0, "Moderate": 5.0, "Minor": 1.0}
 CHECK_PASS_AT = 0.5  # when the AI review did not finish, a pair rated at or above this passes the category on its rating alone
 # Internal score keys (as the model and Gemini name them) -> the names the API and UI show.
 DIMENSION_NAMES = {"objectives_alignment": "context_alignment", "methodology_fit": "operational_alignment",
@@ -210,7 +209,7 @@ def whole_percent(value):
     exact = round(value, 6)   # 94.99999999 is float noise
     whole = float(math.floor(exact + 0.5))
     return min(whole, PERFECT_SHOWN_BELOW) if whole >= 100 and exact < 100 else whole
-SCORING_VERSION = "scoring-2026-12-09"   # only cross-section pairs are compared and scored (no neighbour checks). Bump on every rule change.
+SCORING_VERSION = "scoring-2026-12-13"   # the server applies the strict profiles (1, 5, 15 points). Bump on every rule change.
 # History: scoring-2026-11-28 (statuses, rulebook, caps), scoring-2026-11-29 (review below 0.95, missing transition 0.5,
 # area = average of the neighbour rate and the far-apart rate), scoring-2026-11-29.2 (area = points / checks),
 # scoring-2026-11-29.3 (missing link = whole pair rated below 0.5, costs 0.5 in Context, Operational and Logical only),
@@ -280,8 +279,8 @@ CHECK_RULES = {
 # Added to the report only while a profile that needs it is on (the default report is unchanged).
 PROFILE_CHECK_RULES = {
     "penalty_v1": {
-        "contradiction": ("An inconsistency was quoted in this category; it takes points off the area by grade (Critical or Moderate 5, "
-                          "Minor 1; the weights of Freitag et al. 2021 for translation quality, adapted to manuscripts)."),
+        "contradiction": ("An inconsistency was quoted in this category; it takes points off the area by grade (Critical 15, Moderate 5, "
+                          "Minor 1)."),
     },
     "proof_v1": {
         "not_selected": ("Not reviewed (profile proof_v1): this pair was not among the pairs sent for AI review. It is not counted, so "
@@ -981,7 +980,7 @@ CRITICAL_BELOW = 0.40
 MODERATE_BELOW = 0.65     # Minor runs from here up to RECOMMENDATION_THRESHOLD
 BATCH_MAX = 10            # a group larger than this is split; 10 whole-section pairs keep a scan near its request budget
 MAX_FAR_SINGLES = 3       # extra one-pair reviews of the main far-apart pairs, at most this many per scan
-REVIEW_PAIR_LIMIT = 20    # profile proof_v1: pairs the AI reviews in one scan, lowest model rating first (owner decision 2026-12-11)
+REVIEW_PAIR_LIMIT = int(os.getenv("REVIEW_PAIR_LIMIT", "150"))   # profile proof_v1: every pair is reviewed, important first, up to this cap (design choice)
 
 
 def limit_reviews(pairs, key_pairs=(), roles=None):
@@ -1039,12 +1038,13 @@ def rule_order(pairs, sections, roles):
         length = sum(len((sections[p[i]].get("text") or "").split()) for i in ("index_a", "index_b"))
         return (min((_BACKING_ORDER[g] for g in grades if g), default=3), -named, -length, p["order"])
 
-    wanted = [p for p in pairs if p.get("user_included") or (p["scores"]["overall_coherence"] is not None   # None: too little text
-              and applicability.parts_for(roles.get(p["section_a"]), roles.get(p["section_b"])))]
+    # every pair with enough text is reviewed (owner decision 2026-12-13): the listed, important ones first, then the rest
+    wanted = [p for p in pairs if p.get("user_included") or p["scores"]["overall_coherence"] is not None]
+    unlisted = lambda p: not applicability.parts_for(roles.get(p["section_a"]), roles.get(p["section_b"]))
     seen, ranked = {}, []
     for p in sorted(wanted, key=key):
         seen[kind(p)] = seen.get(kind(p), 0) + 1
-        ranked.append(((seen[kind(p)], key(p)), p))
+        ranked.append(((unlisted(p), seen[kind(p)], key(p)), p))
     return [p for _, p in sorted(ranked, key=lambda item: item[0])]
 
 

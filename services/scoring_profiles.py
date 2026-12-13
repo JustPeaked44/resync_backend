@@ -11,6 +11,10 @@ each with a status and a description, "current" meaning no profile. No code or v
 import os
 from typing import Dict, List
 
+# What the running server applies when SCORING_PROFILES is not set (owner decision 2026-12-13: stricter checking, 1/5/15 points).
+# SCORING_PROFILES=none switches them all off. Code that imports this package without starting the server is unchanged.
+SERVER_PROFILES = "applicability_v1,evidence_v1,numbers_v2,skim_v1,coverage_v1,understanding_v1,proof_v1,penalty_v1"
+
 PROFILES: Dict[str, Dict[str, str]] = {
     "applicability_v1": {
         "status": "candidate",
@@ -55,7 +59,7 @@ PROFILES: Dict[str, Dict[str, str]] = {
     },
     "penalty_v1": {
         "status": "candidate",
-        "what": "Each verified finding takes points off its area: Minor 1, Moderate or Critical 5 (the two-level weights of "
+        "what": "Each verified finding takes points off its area: Minor 1, Moderate 5, Critical 15 (the first two are the weights of "
                 "Freitag et al. 2021, adapted from translation quality; not validated on theses). A model rating alone costs "
                 "nothing (services/v7_scan.py).",
     },

@@ -69,4 +69,4 @@ def test_a_description_label_entry_is_never_advised():
 
 
 def test_the_scoring_version_names_the_rule():
-    assert SCORING_VERSION == "scoring-2026-12-09"
+    assert SCORING_VERSION == "scoring-2026-12-13"

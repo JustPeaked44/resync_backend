@@ -1,4 +1,4 @@
-"""Profile penalty_v1: points off per verified finding (Minor 1, Moderate or Critical 5)."""
+"""Profile penalty_v1: points off per verified finding (Minor 1, Moderate 5, Critical 15)."""
 from services import v7_scan
 
 NAMES = v7_scan.DIMENSION_NAMES
@@ -19,7 +19,7 @@ def score(monkeypatch, pairs, profile="penalty_v1"):
 
 
 def test_each_grade_takes_its_own_points(monkeypatch):
-    for severity, area in (("Minor", 99.0), ("Moderate", 95.0), ("Critical", 95.0)):
+    for severity, area in (("Minor", 99.0), ("Moderate", 95.0), ("Critical", 85.0)):
         _, breakdown = score(monkeypatch, [pair(1, "objectives_alignment", severity)])
         entry = breakdown[NAMES["objectives_alignment"]]
         assert entry["score"] == area and entry["basis"] == "severity_penalty" and entry["penalty"] == 100 - area
@@ -58,4 +58,4 @@ def test_off_by_default(monkeypatch):
 def test_the_rulebook_says_the_points(monkeypatch):
     monkeypatch.setenv("SCORING_PROFILES", "penalty_v1")
     assert v7_scan.severity_rulebook()["Minor"].endswith("Takes 1 point off the area.")
-    assert v7_scan.severity_rulebook()["Critical"].endswith("Takes 5 points off the area.")
+    assert v7_scan.severity_rulebook()["Critical"].endswith("Takes 15 points off the area.")

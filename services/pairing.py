@@ -466,7 +466,22 @@ def front_pairs(sections: List[Dict[str, Any]], roles: Dict[str, str]) -> List[T
         if mine:
             anchors.add(max(mine, key=lambda i: len(sections[i].get("text") or "")))
             anchors.update(i for i in mine if sections[i]["name"].strip().lower() == kind)
-    return sorted({(min(i, a), max(i, a)) for i, r in enumerate(role) if r in FRONT_ROLES for a in anchors if i != a})
+    # the literature is compared with every methodology section: a tool or model it names must be the one the study used
+    methods = {i for i, r in enumerate(role) if r == "methodology"}
+    return sorted({(min(i, a), max(i, a)) for i, r in enumerate(role) if r in FRONT_ROLES
+                   for a in (anchors | methods if r == "literature" else anchors) if i != a})
+
+
+def _left_out_pairs(sections: List[Dict[str, Any]], roles: Dict[str, str], pairs: Set[Tuple[int, int]]) -> List[Tuple[int, int]]:
+    """Owner decision 2026-12-13: every section is reviewed. One that is on no pair is paired with the main objectives and
+    methodology sections (the longest of each). Screen-step lists state no claim and stay out."""
+    from services import evidence
+    role = [_role(sections, roles, i) for i in range(len(sections))]
+    length = lambda i: len(sections[i].get("text") or "")
+    anchors = [max(mine, key=length) for kind in ("objectives", "methodology") if (mine := [i for i, r in enumerate(role) if r == kind])]
+    paired = {index for pair in pairs for index in pair}
+    return [(min(i, a), max(i, a)) for i in range(len(sections))
+            if i not in paired and length(i) and not evidence.is_walkthrough(sections[i].get("text", "")) for a in anchors if a != i]
 
 
 def rule_pairs(sections: List[Dict[str, Any]], roles: Dict[str, str]) -> List[Tuple[int, int]]:
@@ -480,6 +495,8 @@ def rule_pairs(sections: List[Dict[str, Any]], roles: Dict[str, str]) -> List[Tu
         from services import evidence
         every = evidence.justified_pairs(every, sections, roles)
     front = front_pairs(sections, roles) if scoring_profiles.enabled("proof_v1") else []   # candidate profile, OFF by default
+    if scoring_profiles.enabled("proof_v1"):
+        front = sorted(set(front) | set(_left_out_pairs(sections, roles, set(every) | set(front))))
     if len(every) <= ALL_PAIRS_LIMIT:
         return sorted(set(every) | set(front))
     important = [(i, j) for i, j in every

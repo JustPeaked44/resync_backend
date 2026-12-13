@@ -97,6 +97,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 @asynccontextmanager
 async def application_lifespan(app):
+    from services.scoring_profiles import SERVER_PROFILES
+    set_here = "SCORING_PROFILES" not in os.environ
+    os.environ.setdefault("SCORING_PROFILES", SERVER_PROFILES)
     executor = ThreadPoolExecutor(max_workers=4)
     asyncio.get_running_loop().set_default_executor(executor)
     async def sweep_later():
@@ -109,6 +112,8 @@ async def application_lifespan(app):
         sweep.cancel()
         await asyncio.gather(sweep, return_exceptions=True)
         executor.shutdown(wait=True)
+        if set_here:
+            os.environ.pop("SCORING_PROFILES", None)
 
 
 app = FastAPI(
