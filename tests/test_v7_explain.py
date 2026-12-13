@@ -376,7 +376,7 @@ def test_gemini_reads_whole_sections_and_the_middle_of_a_very_long_one(monkeypat
     asyncio.run(v7_explain.explain_pair("A", whole_a, "B", whole_b, SCORES, [], []))
     assert all(mark in prompts[0] for mark in ("START_OF_A", "MIDDLE_OF_A", "END_OF_A", "START_OF_B", "MIDDLE_OF_B", "END_OF_B"))
     # a very long section keeps its start, its middle and its end
-    long_a = "START_OF_A " + "filler words go here. " * 600 + "MIDDLE_OF_A " + "filler words go here. " * 600 + "END_OF_A"
+    long_a = "START_OF_A " + "filler words go here. " * 2400 + "MIDDLE_OF_A " + "filler words go here. " * 2400 + "END_OF_A"
     asyncio.run(v7_explain.explain_pair("A", long_a, "B", whole_b, SCORES, [], []))
     assert all(mark in prompts[1] for mark in ("START_OF_A", "MIDDLE_OF_A", "END_OF_A"))
     assert "part of the section left out" in prompts[1]

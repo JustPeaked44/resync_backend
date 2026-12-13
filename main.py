@@ -1016,6 +1016,8 @@ async def _execute_scan_pipeline(
         from services import revision as _revision
         revision_record = _revision.record(outcome, previous_report, overall_score, breakdown)
     scoring_info = scoring_summary(manuscript_flow, breakdown, review_status)
+    from services import gemini as _gemini
+    scoring_info["limitations"] += _gemini.partly_read(sections)
     if no_verified_score:
         scoring_info["no_score"] = True
 

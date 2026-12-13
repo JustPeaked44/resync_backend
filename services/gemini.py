@@ -141,7 +141,13 @@ def truncate_tail(text, max_chars=3500):
     return "[...] " + cut[cut.find(" ") + 1:]
 
 
-SECTION_VIEW_CHARS = 20000  # about 3,000 words: nearly every thesis section, long results sections included, is read whole
+SECTION_VIEW_CHARS = 80_000  # about 12,000 words, what one reading request already carries: sections are read whole (design choice)
+
+
+def partly_read(sections):
+    """What to tell the person when a section was too long to be read whole in the pair review."""
+    return [f'The section "{s["name"]}" is very long ({len(s["text"].strip()):,} characters): the pair review read only its start, '
+            "middle and end." for s in sections if len((s.get("text") or "").strip()) > SECTION_VIEW_CHARS]
 
 
 def section_view(text, max_chars=SECTION_VIEW_CHARS):

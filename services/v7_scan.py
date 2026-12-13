@@ -209,7 +209,7 @@ def whole_percent(value):
     exact = round(value, 6)   # 94.99999999 is float noise
     whole = float(math.floor(exact + 0.5))
     return min(whole, PERFECT_SHOWN_BELOW) if whole >= 100 and exact < 100 else whole
-SCORING_VERSION = "scoring-2026-12-13"   # the server applies the strict profiles (1, 5, 15 points). Bump on every rule change.
+SCORING_VERSION = "scoring-2026-12-13.2"   # long sections are read whole; the server applies the strict profiles (1, 5, 15 points). Bump on every rule change.
 # History: scoring-2026-11-28 (statuses, rulebook, caps), scoring-2026-11-29 (review below 0.95, missing transition 0.5,
 # area = average of the neighbour rate and the far-apart rate), scoring-2026-11-29.2 (area = points / checks),
 # scoring-2026-11-29.3 (missing link = whole pair rated below 0.5, costs 0.5 in Context, Operational and Logical only),
@@ -620,6 +620,7 @@ def enforce_severity(explanation, names):
 
 def scoring_summary(flow, breakdown, review_status=None):
     """The scoring rules used, how many checks had each status, and what the score could not cover."""
+    from services import scoring_profiles
     statuses = collections.Counter()
     grouped = 0
     for pair in flow:
@@ -663,7 +664,9 @@ def scoring_summary(flow, breakdown, review_status=None):
             "score_cap": cap,
             "caps": [{"grade": grade, "ceiling": ceiling, "band": band_name} for grade, ceiling, band_name in SCORE_CAPS],
             "formula": ("Each category has 100 points, shared equally by its checks (far-apart pairs with the same two roles count as one "
-                        "check, at their lowest score), shown as a whole number. Overall = average of the applicable categories, rounded up.")}
+                        "check, at their lowest score), shown as a whole number. Overall = average of the applicable categories, rounded up.")
+            if not scoring_profiles.enabled("penalty_v1") else
+            "Each category starts at 100 and loses the points of its problems (Critical 15, Moderate 5, Minor 1). Overall = 100 minus all of them."}
 
 
 def merge_repeated_sections(parsed_sections, section_order):

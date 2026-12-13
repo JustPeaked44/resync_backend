@@ -245,3 +245,12 @@ def test_the_overall_loses_every_point_found(monkeypatch):
     area = {part: {"status": "completed", "comparisons": []} for part in coverage.NAMES}
     out, overall = coverage._finalize_verified(breakdown, [], {"area_review": area})
     assert overall == 80.0
+
+
+def test_a_long_section_is_read_whole_and_a_cut_one_is_reported():
+    from services import gemini
+    text = "word " * 6000                                  # 30,000 characters: cut before 2026-12-13
+    assert gemini.section_view(text) == text.strip()
+    assert gemini.partly_read([{"name": "results", "text": text}]) == []
+    assert "results" in gemini.partly_read([{"name": "results", "text": "word " * 20000}])[0]
+

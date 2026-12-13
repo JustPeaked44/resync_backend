@@ -47,7 +47,7 @@ def test_scores_come_from_cross_checks_only(monkeypatch):
     rules = {c["rule"] for p in flow for c in p["score_trace"]["checks"].values()}
     assert kinds == {"cross"} and not {"loose_link", "subject_not_checked"} & rules
     assert not {"loose_link", "subject_not_checked"} & set(v7_scan.CHECK_RULES)
-    assert v7_scan.SCORING_VERSION == "scoring-2026-12-13" and pairing.RULES_VERSION == "pairing-2026-12-09.2"
+    assert v7_scan.SCORING_VERSION == "scoring-2026-12-13.2" and pairing.RULES_VERSION == "pairing-2026-12-09.2"
 
 
 def test_a_weakly_linked_pair_next_to_another_costs_nothing_unless_the_review_quotes_a_problem():
