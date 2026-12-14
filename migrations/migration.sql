@@ -1,38 +1,66 @@
--- 020: credits are added when a purchase is made; an administrator reviews it afterwards.
+-- 021: credits are bought through a checkout session, paid in test mode (a simulated, PayMongo-style gateway).
 --
--- Run AFTER 019 (the live database already has 019; do not edit 019). It only changes what 019 built, and it is safe to run
--- twice. If two review requests share a reference number, the script stops before changing anything and names them.
--- Undo notes are in migration_undo.sql.
+-- Run AFTER 019 and 020. It only ADDS: new nullable columns on public.pymt_txn, one wider check on payment_audit, and four
+-- functions. Old receipt rows keep every value they have. Safe to run twice. Undo: 021_simulated_gateway_undo.sql.
 --
--- Review states of a purchase (pymt_txn_review_state):
---   unreviewed   paid, waiting for an administrator to confirm or reject it
---   confirmed    an administrator confirmed it (no credits change)
---   rejected     an administrator rejected it: the unused credits of this purchase were taken back
---   not_required purchases before the review flow, and failed purchases (no credits were added)
+-- Gateway states of a checkout (pymt_txn_gateway_status):
+--   pending    created, waiting for the student to pay (or cancel); pymt_txn_status 'pending'
+--   paid       the signed payment event was verified and the credits were added once; pymt_txn_status 'paid'
+--   cancelled  the student cancelled before paying; no credits; pymt_txn_status 'failed'
+--   expired    not paid before pymt_txn_gateway_expires_at; no credits; pymt_txn_status 'failed'
+--
+-- pymt_txn_provider is NOT used for the gateway: 019/020 use it for the receipt method (gcash, bank_transfer). The gateway
+-- provider has its own column, pymt_txn_gateway_provider.
 
 BEGIN;
 
 -- ---------------------------------------------------------------------------------------------------------------------------
--- 1. Columns and constraints
+-- 1. Columns, all nullable: receipt rows have none of them.
 -- ---------------------------------------------------------------------------------------------------------------------------
 ALTER TABLE public.pymt_txn
-    ADD COLUMN IF NOT EXISTS pymt_txn_review_state      text NOT NULL DEFAULT 'not_required',
-    ADD COLUMN IF NOT EXISTS pymt_txn_credits_reversed  integer NOT NULL DEFAULT 0;
+    ADD COLUMN IF NOT EXISTS pymt_txn_gateway_provider   text,
+    ADD COLUMN IF NOT EXISTS pymt_txn_gateway_session_id text,
+    ADD COLUMN IF NOT EXISTS pymt_txn_gateway_status     text,
+    ADD COLUMN IF NOT EXISTS pymt_txn_gateway_method     text,
+    ADD COLUMN IF NOT EXISTS pymt_txn_gateway_return_to  text,
+    ADD COLUMN IF NOT EXISTS pymt_txn_gateway_expires_at timestamptz,
+    ADD COLUMN IF NOT EXISTS pymt_txn_gateway_paid_at    timestamptz,
+    ADD COLUMN IF NOT EXISTS pymt_txn_gateway_event_id   text;
 
 DO $$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'pymt_txn_review_state_check') THEN
-        ALTER TABLE public.pymt_txn ADD CONSTRAINT pymt_txn_review_state_check
-            CHECK (pymt_txn_review_state IN ('not_required', 'unreviewed', 'confirmed', 'rejected'));
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'pymt_txn_gateway_provider_check') THEN
+        ALTER TABLE public.pymt_txn ADD CONSTRAINT pymt_txn_gateway_provider_check
+            CHECK (pymt_txn_gateway_provider IS NULL OR pymt_txn_gateway_provider IN ('simulated'));
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'pymt_txn_credits_reversed_check') THEN
-        ALTER TABLE public.pymt_txn ADD CONSTRAINT pymt_txn_credits_reversed_check CHECK (pymt_txn_credits_reversed >= 0);
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'pymt_txn_gateway_status_check') THEN
+        ALTER TABLE public.pymt_txn ADD CONSTRAINT pymt_txn_gateway_status_check
+            CHECK (pymt_txn_gateway_status IS NULL OR pymt_txn_gateway_status IN ('pending', 'paid', 'cancelled', 'expired'));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'pymt_txn_gateway_method_check') THEN
+        ALTER TABLE public.pymt_txn ADD CONSTRAINT pymt_txn_gateway_method_check
+            CHECK (pymt_txn_gateway_method IS NULL OR pymt_txn_gateway_method IN ('gcash', 'maya', 'card'));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'pymt_txn_gateway_return_to_check') THEN
+        ALTER TABLE public.pymt_txn ADD CONSTRAINT pymt_txn_gateway_return_to_check
+            CHECK (pymt_txn_gateway_return_to IS NULL OR pymt_txn_gateway_return_to IN ('web', 'app'));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'pymt_txn_gateway_session_required_check') THEN
+        ALTER TABLE public.pymt_txn ADD CONSTRAINT pymt_txn_gateway_session_required_check
+            CHECK (pymt_txn_gateway_status IS NULL OR pymt_txn_gateway_session_id IS NOT NULL);
     END IF;
 END $$;
 
-ALTER TABLE public.payment_audit
-    ADD COLUMN IF NOT EXISTS payment_audit_credits_reversed integer NOT NULL DEFAULT 0;
+-- One checkout session is one purchase, and one payment event is used once.
+CREATE UNIQUE INDEX IF NOT EXISTS pymt_txn_gateway_session_once
+    ON public.pymt_txn (pymt_txn_gateway_session_id) WHERE pymt_txn_gateway_session_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS pymt_txn_gateway_event_once
+    ON public.pymt_txn (pymt_txn_gateway_event_id) WHERE pymt_txn_gateway_event_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS pymt_txn_gateway_expiry
+    ON public.pymt_txn (pymt_txn_gateway_expires_at) WHERE pymt_txn_gateway_status = 'pending';
 
--- The audit records the new actions: confirmed (no credits change) and failed (credits could not be added).
+-- ---------------------------------------------------------------------------------------------------------------------------
+-- 2. The audit trail gets the gateway actions. Old actions stay allowed, so old rows still pass the check.
+-- ---------------------------------------------------------------------------------------------------------------------------
 DO $$ DECLARE c record; BEGIN
     FOR c IN SELECT conname FROM pg_constraint
              WHERE conrelid = 'public.payment_audit'::regclass AND contype = 'c'
@@ -40,235 +68,105 @@ DO $$ DECLARE c record; BEGIN
         EXECUTE format('ALTER TABLE public.payment_audit DROP CONSTRAINT %I', c.conname);
     END LOOP;
     ALTER TABLE public.payment_audit ADD CONSTRAINT payment_audit_action_check
-        CHECK (payment_audit_action IN ('submitted', 'approved', 'confirmed', 'rejected', 'failed'));
+        CHECK (payment_audit_action IN ('submitted', 'approved', 'confirmed', 'rejected', 'failed',
+                                        'gateway_paid', 'gateway_cancelled', 'gateway_expired'));
 END $$;
 
 -- ---------------------------------------------------------------------------------------------------------------------------
--- 2. A reference number is used once across all review-flow purchases: trimmed, upper case, spaces and dashes removed.
---    Rejected purchases keep their reference too (owner decision 2026-12-12).
+-- 3. Create a checkout: a pending purchase with no credits. The server passes the credits and amount from its package list.
 -- ---------------------------------------------------------------------------------------------------------------------------
-DO $$ DECLARE dups text; BEGIN
-    SELECT string_agg(ref, ', ') INTO dups FROM (
-        SELECT regexp_replace(upper(pymt_txn_proof_reference), '[[:space:]-]', '', 'g') AS ref
-        FROM public.pymt_txn
-        WHERE pymt_txn_needs_review AND pymt_txn_proof_reference IS NOT NULL
-        GROUP BY 1 HAVING count(*) > 1) found;
-    IF dups IS NOT NULL THEN
-        RAISE EXCEPTION 'DUPLICATE_REFERENCES: these reference numbers are used by more than one purchase, fix them and run this again: %', dups;
-    END IF;
-END $$;
-
-DROP INDEX IF EXISTS public.pymt_txn_reference_once;
-CREATE UNIQUE INDEX pymt_txn_reference_once
-    ON public.pymt_txn (regexp_replace(upper(pymt_txn_proof_reference), '[[:space:]-]', '', 'g'))
-    WHERE pymt_txn_needs_review AND pymt_txn_proof_reference IS NOT NULL;
-
--- A card purchase is credited at once now, so a waiting card request never exists: no limit on purchases.
-DROP INDEX IF EXISTS public.pymt_txn_one_pending_card;
-
--- ---------------------------------------------------------------------------------------------------------------------------
--- 3. The guard from 019, with the instant flow: a purchase is created pending and becomes paid in the same database call.
---    Its amount, owner and proof stay locked. Its status, review state and reviewer change only through the functions
---    below, which set resync.deciding to their own transaction id. Purchases from before the review flow are untouched.
--- ---------------------------------------------------------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.guard_reviewed_payment() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-BEGIN
-    IF TG_OP = 'INSERT' THEN
-        IF NEW.pymt_txn_needs_review AND (NEW.pymt_txn_status <> 'pending' OR NEW.pymt_txn_review_state <> 'unreviewed'
-           OR NEW.pymt_txn_reviewed_by IS NOT NULL OR NEW.pymt_txn_reviewed_at IS NOT NULL OR NEW.pymt_txn_credits_reversed <> 0) THEN
-            RAISE EXCEPTION 'PAYMENT_MUST_START_PENDING' USING ERRCODE = 'P0001';
-        END IF;
-        RETURN NEW;
-    END IF;
-    IF NOT OLD.pymt_txn_needs_review AND NOT NEW.pymt_txn_needs_review THEN
-        RETURN NEW;
-    END IF;
-    IF NEW.pymt_txn_needs_review IS DISTINCT FROM OLD.pymt_txn_needs_review
-       OR NEW.user_id IS DISTINCT FROM OLD.user_id
-       OR NEW.pymt_txn_credits IS DISTINCT FROM OLD.pymt_txn_credits
-       OR NEW.pymt_txn_amount IS DISTINCT FROM OLD.pymt_txn_amount
-       OR NEW.pymt_txn_provider IS DISTINCT FROM OLD.pymt_txn_provider
-       OR NEW.pymt_txn_proof_method IS DISTINCT FROM OLD.pymt_txn_proof_method
-       OR NEW.pymt_txn_proof_reference IS DISTINCT FROM OLD.pymt_txn_proof_reference
-       OR NEW.pymt_txn_proof_file_path IS DISTINCT FROM OLD.pymt_txn_proof_file_path
-       OR NEW.pymt_txn_proof_payer_name IS DISTINCT FROM OLD.pymt_txn_proof_payer_name THEN
-        RAISE EXCEPTION 'PAYMENT_IS_LOCKED' USING ERRCODE = 'P0001';
-    END IF;
-    IF (NEW.pymt_txn_status IS DISTINCT FROM OLD.pymt_txn_status
-        OR NEW.pymt_txn_review_state IS DISTINCT FROM OLD.pymt_txn_review_state
-        OR NEW.pymt_txn_reviewed_by IS DISTINCT FROM OLD.pymt_txn_reviewed_by
-        OR NEW.pymt_txn_reviewed_at IS DISTINCT FROM OLD.pymt_txn_reviewed_at
-        OR NEW.pymt_txn_reject_reason IS DISTINCT FROM OLD.pymt_txn_reject_reason
-        OR NEW.pymt_txn_credits_reversed IS DISTINCT FROM OLD.pymt_txn_credits_reversed)
-       AND coalesce(current_setting('resync.deciding', true), '') <> NEW.pymt_txn_id::text THEN
-        RAISE EXCEPTION 'PAYMENT_DECIDED_ONLY_BY_ADMIN' USING ERRCODE = 'P0001';
-    END IF;
-    RETURN NEW;
-END $$;
-
--- ---------------------------------------------------------------------------------------------------------------------------
--- 4. Adds the credits of one purchase, once. Locks the person's row; a repeat call returns the balance and adds nothing.
--- ---------------------------------------------------------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.add_purchase_credits(p_user_id uuid, p_credits integer, p_pymt_txn_id uuid)
-RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE v_key text := 'purchase:' || p_pymt_txn_id::text; v_balance integer; BEGIN
-    IF p_credits <= 0 THEN RAISE EXCEPTION 'INVALID_AMOUNT' USING ERRCODE = 'P0001'; END IF;
-    PERFORM 1 FROM public."user" WHERE user_id = p_user_id FOR UPDATE;
-    IF EXISTS (SELECT 1 FROM public.credit_ledger WHERE credit_ledger_idempotency_key = v_key) THEN
-        RETURN public.get_credit_balance(p_user_id);
-    END IF;
-    v_balance := public.get_credit_balance(p_user_id) + p_credits;
-    INSERT INTO public.credit_ledger (user_id, credit_ledger_kind, credit_ledger_delta, credit_ledger_balance_after, pymt_txn_id,
-                                      credit_ledger_idempotency_key, credit_ledger_note)
-    VALUES (p_user_id, 'purchase', p_credits, v_balance, p_pymt_txn_id, v_key, 'Credits bought');
-    RETURN v_balance;
-END $$;
-
--- ---------------------------------------------------------------------------------------------------------------------------
--- 5. Submit: records the purchase and adds its credits in one database call. If the credits cannot be added, the purchase
---    is kept as 'failed' (no credits) and the function returns that result; a duplicate reference number raises an error
---    and nothing is saved.
--- ---------------------------------------------------------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.submit_instant_purchase(p_user_id uuid, p_pymt_txn_id uuid, p_credits integer, p_amount double precision,
-    p_provider text, p_proof_method text, p_reference text, p_payer_name text, p_file_path text)
+CREATE OR REPLACE FUNCTION public.create_gateway_checkout(p_user_id uuid, p_credits integer, p_amount double precision,
+    p_session_id text, p_expires_at timestamptz, p_return_to text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE v_balance integer; v_error text; BEGIN
-    -- Defense in depth: no card purchase, and every purchase carries its receipt. Nothing is saved when this raises.
-    IF p_provider IS DISTINCT FROM 'gcash' AND p_provider IS DISTINCT FROM 'bank_transfer' THEN
-        RAISE EXCEPTION 'PAYMENT_METHOD_NOT_ALLOWED' USING ERRCODE = 'P0001';
+DECLARE v_txn_id uuid := gen_random_uuid(); BEGIN
+    IF p_credits IS NULL OR p_credits <= 0 OR p_amount IS NULL OR p_amount <= 0 THEN
+        RAISE EXCEPTION 'INVALID_AMOUNT' USING ERRCODE = 'P0001';
     END IF;
-    IF coalesce(btrim(p_reference), '') = '' OR coalesce(btrim(p_file_path), '') = '' THEN
-        RAISE EXCEPTION 'PROOF_REQUIRED' USING ERRCODE = 'P0001';
-    END IF;
-    INSERT INTO public.pymt_txn (pymt_txn_id, user_id, pymt_txn_status, pymt_txn_credits, pymt_txn_amount, pymt_txn_provider,
-        pymt_txn_needs_review, pymt_txn_review_state, pymt_txn_proof_method, pymt_txn_proof_reference, pymt_txn_proof_payer_name,
-        pymt_txn_proof_file_path, pymt_txn_proof_uploaded_at)
-    VALUES (p_pymt_txn_id, p_user_id, 'pending', p_credits, p_amount, p_provider, true, 'unreviewed', p_proof_method, p_reference,
-        p_payer_name, p_file_path, CASE WHEN p_file_path IS NOT NULL THEN now() END);
-
-    BEGIN
-        v_balance := public.add_purchase_credits(p_user_id, p_credits, p_pymt_txn_id);
-    EXCEPTION WHEN OTHERS THEN
-        v_error := SQLERRM;   -- the credit step is rolled back here; the purchase row below is kept
-        PERFORM set_config('resync.deciding', p_pymt_txn_id::text, true);
-        UPDATE public.pymt_txn SET pymt_txn_status = 'failed', pymt_txn_review_state = 'not_required' WHERE pymt_txn_id = p_pymt_txn_id;
-        PERFORM set_config('resync.deciding', '', true);
-        INSERT INTO public.payment_audit (pymt_txn_id, user_id, payment_audit_action, payment_audit_credits, payment_audit_amount, payment_audit_reason)
-        VALUES (p_pymt_txn_id, p_user_id, 'failed', p_credits, p_amount, left(v_error, 500));
-        RETURN jsonb_build_object('status', 'failed', 'credited', false, 'error', v_error);
-    END;
-
-    PERFORM set_config('resync.deciding', p_pymt_txn_id::text, true);
-    UPDATE public.pymt_txn SET pymt_txn_status = 'paid' WHERE pymt_txn_id = p_pymt_txn_id;
-    PERFORM set_config('resync.deciding', '', true);
-    RETURN jsonb_build_object('status', 'paid', 'credited', true, 'balance', v_balance);
+    IF p_return_to NOT IN ('web', 'app') THEN RAISE EXCEPTION 'INVALID_RETURN' USING ERRCODE = 'P0001'; END IF;
+    INSERT INTO public.pymt_txn (pymt_txn_id, user_id, pymt_txn_status, pymt_txn_credits, pymt_txn_amount,
+        pymt_txn_gateway_provider, pymt_txn_gateway_session_id, pymt_txn_gateway_status, pymt_txn_gateway_return_to,
+        pymt_txn_gateway_expires_at)
+    VALUES (v_txn_id, p_user_id, 'pending', p_credits, p_amount, 'simulated', p_session_id, 'pending', p_return_to,
+        p_expires_at);
+    RETURN jsonb_build_object('pymt_txn_id', v_txn_id, 'status', 'pending');
 END $$;
 
 -- ---------------------------------------------------------------------------------------------------------------------------
--- 6. Confirm: the administrator has checked the purchase. Adds no credits. A second confirm changes nothing.
+-- 4. Complete a payment. Locks the checkout; adds its credits through the ledger (once: add_purchase_credits is keyed by the
+--    purchase, and a paid checkout returns at once). Refuses cancelled, expired and unknown checkouts. One transaction, so a
+--    failure in the credit step leaves the checkout pending.
 -- ---------------------------------------------------------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.confirm_payment(p_admin_id uuid, p_pymt_txn_id uuid)
+CREATE OR REPLACE FUNCTION public.complete_gateway_purchase(p_session_id text, p_event_id text, p_method text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE v_txn public.pymt_txn%ROWTYPE; BEGIN
-    IF NOT EXISTS (SELECT 1 FROM public.admin_user WHERE user_id = p_admin_id) THEN
-        RAISE EXCEPTION 'NOT_ADMIN' USING ERRCODE = 'P0001';
+DECLARE v public.pymt_txn%ROWTYPE; v_balance integer; BEGIN
+    SELECT * INTO v FROM public.pymt_txn WHERE pymt_txn_gateway_session_id = p_session_id FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'SESSION_NOT_FOUND' USING ERRCODE = 'P0001'; END IF;
+    IF v.pymt_txn_gateway_status = 'paid' THEN
+        RETURN jsonb_build_object('pymt_txn_id', v.pymt_txn_id, 'status', 'paid', 'credited', false,
+                                  'balance', public.get_credit_balance(v.user_id));
     END IF;
-    SELECT * INTO v_txn FROM public.pymt_txn WHERE pymt_txn_id = p_pymt_txn_id FOR UPDATE;
-    IF NOT FOUND THEN RAISE EXCEPTION 'PAYMENT_NOT_FOUND' USING ERRCODE = 'P0001'; END IF;
-    IF v_txn.user_id = p_admin_id THEN RAISE EXCEPTION 'OWN_PAYMENT' USING ERRCODE = 'P0001'; END IF;
-    IF v_txn.pymt_txn_review_state = 'confirmed' THEN
-        RETURN jsonb_build_object('status', 'paid', 'changed', false, 'credited', false, 'balance', public.get_credit_balance(v_txn.user_id));
+    IF v.pymt_txn_gateway_status = 'cancelled' THEN RAISE EXCEPTION 'SESSION_CANCELLED' USING ERRCODE = 'P0001'; END IF;
+    IF v.pymt_txn_gateway_status = 'expired' OR v.pymt_txn_gateway_expires_at <= now() THEN
+        RAISE EXCEPTION 'SESSION_EXPIRED' USING ERRCODE = 'P0001';
     END IF;
-    IF v_txn.pymt_txn_review_state = 'rejected' THEN RAISE EXCEPTION 'ALREADY_DECIDED' USING ERRCODE = 'P0001'; END IF;
-    IF v_txn.pymt_txn_review_state <> 'unreviewed' THEN RAISE EXCEPTION 'NOT_REVIEWABLE' USING ERRCODE = 'P0001'; END IF;
-    PERFORM set_config('resync.deciding', p_pymt_txn_id::text, true);
-    UPDATE public.pymt_txn SET pymt_txn_review_state = 'confirmed', pymt_txn_reviewed_by = p_admin_id, pymt_txn_reviewed_at = now()
-     WHERE pymt_txn_id = p_pymt_txn_id;
-    PERFORM set_config('resync.deciding', '', true);
+    IF p_method NOT IN ('gcash', 'maya', 'card') THEN RAISE EXCEPTION 'METHOD_NOT_ALLOWED' USING ERRCODE = 'P0001'; END IF;
+    IF coalesce(btrim(p_event_id), '') = '' THEN RAISE EXCEPTION 'EVENT_REQUIRED' USING ERRCODE = 'P0001'; END IF;
+
+    v_balance := public.add_purchase_credits(v.user_id, v.pymt_txn_credits, v.pymt_txn_id);
+    UPDATE public.pymt_txn SET pymt_txn_gateway_status = 'paid', pymt_txn_gateway_method = p_method,
+           pymt_txn_gateway_paid_at = now(), pymt_txn_gateway_event_id = p_event_id, pymt_txn_status = 'paid'
+     WHERE pymt_txn_id = v.pymt_txn_id;
     INSERT INTO public.payment_audit (pymt_txn_id, user_id, admin_id, payment_audit_action, payment_audit_credits, payment_audit_amount)
-    VALUES (p_pymt_txn_id, v_txn.user_id, p_admin_id, 'confirmed', v_txn.pymt_txn_credits, v_txn.pymt_txn_amount);
-    RETURN jsonb_build_object('status', 'paid', 'changed', true, 'credited', false, 'balance', public.get_credit_balance(v_txn.user_id));
+    VALUES (v.pymt_txn_id, v.user_id, NULL, 'gateway_paid', v.pymt_txn_credits, v.pymt_txn_amount);
+    RETURN jsonb_build_object('pymt_txn_id', v.pymt_txn_id, 'status', 'paid', 'credited', true, 'balance', v_balance);
 END $$;
 
 -- ---------------------------------------------------------------------------------------------------------------------------
--- 7. Reject: takes back min(credits of this purchase, the balance now). One ledger row (kind 'adjustment', the existing kind for
---    an administrator's correction: no 'refund', since no money goes back here, and no 'debit', which scans use). The reason is
---    kept. A second reject changes nothing and says so.
+-- 5. Cancel by the owner. A paid checkout cannot be cancelled. A cancelled or expired one changes nothing.
 -- ---------------------------------------------------------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.reject_payment(p_admin_id uuid, p_pymt_txn_id uuid, p_reason text)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
-DECLARE v_txn public.pymt_txn%ROWTYPE; v_reason text := btrim(coalesce(p_reason, '')); v_balance integer; v_take integer; BEGIN
-    IF NOT EXISTS (SELECT 1 FROM public.admin_user WHERE user_id = p_admin_id) THEN
-        RAISE EXCEPTION 'NOT_ADMIN' USING ERRCODE = 'P0001';
+CREATE OR REPLACE FUNCTION public.cancel_gateway_checkout(p_session_id text, p_user_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE v public.pymt_txn%ROWTYPE; v_status text; BEGIN
+    SELECT * INTO v FROM public.pymt_txn WHERE pymt_txn_gateway_session_id = p_session_id FOR UPDATE;
+    IF NOT FOUND OR v.user_id <> p_user_id THEN RAISE EXCEPTION 'SESSION_NOT_FOUND' USING ERRCODE = 'P0001'; END IF;
+    IF v.pymt_txn_gateway_status = 'paid' THEN RAISE EXCEPTION 'ALREADY_PAID' USING ERRCODE = 'P0001'; END IF;
+    IF v.pymt_txn_gateway_status IN ('cancelled', 'expired') THEN
+        RETURN jsonb_build_object('pymt_txn_id', v.pymt_txn_id, 'status', v.pymt_txn_gateway_status, 'changed', false);
     END IF;
-    IF length(v_reason) < 3 OR length(v_reason) > 500 THEN RAISE EXCEPTION 'REASON_REQUIRED' USING ERRCODE = 'P0001'; END IF;
-    SELECT * INTO v_txn FROM public.pymt_txn WHERE pymt_txn_id = p_pymt_txn_id FOR UPDATE;
-    IF NOT FOUND THEN RAISE EXCEPTION 'PAYMENT_NOT_FOUND' USING ERRCODE = 'P0001'; END IF;
-    IF v_txn.user_id = p_admin_id THEN RAISE EXCEPTION 'OWN_PAYMENT' USING ERRCODE = 'P0001'; END IF;
-    IF v_txn.pymt_txn_review_state = 'rejected' THEN
-        RETURN jsonb_build_object('status', 'rejected', 'changed', false, 'credited', false,
-                                  'credits_taken_back', v_txn.pymt_txn_credits_reversed, 'balance', public.get_credit_balance(v_txn.user_id));
-    END IF;
-    IF v_txn.pymt_txn_review_state = 'confirmed' THEN RAISE EXCEPTION 'ALREADY_DECIDED' USING ERRCODE = 'P0001'; END IF;
-    IF v_txn.pymt_txn_review_state <> 'unreviewed' THEN RAISE EXCEPTION 'NOT_REVIEWABLE' USING ERRCODE = 'P0001'; END IF;
-    PERFORM 1 FROM public."user" WHERE user_id = v_txn.user_id FOR UPDATE;
-    v_balance := public.get_credit_balance(v_txn.user_id);
-    v_take := least(v_txn.pymt_txn_credits, greatest(v_balance, 0));
-    INSERT INTO public.credit_ledger (user_id, credit_ledger_kind, credit_ledger_delta, credit_ledger_balance_after, pymt_txn_id,
-                                      credit_ledger_idempotency_key, credit_ledger_note)
-    VALUES (v_txn.user_id, 'adjustment', -v_take, v_balance - v_take, p_pymt_txn_id, 'reject:' || p_pymt_txn_id::text,
-            'Payment rejected: unused credits taken back');
-    PERFORM set_config('resync.deciding', p_pymt_txn_id::text, true);
-    UPDATE public.pymt_txn SET pymt_txn_status = 'rejected', pymt_txn_review_state = 'rejected', pymt_txn_reviewed_by = p_admin_id,
-           pymt_txn_reviewed_at = now(), pymt_txn_reject_reason = v_reason, pymt_txn_credits_reversed = v_take
-     WHERE pymt_txn_id = p_pymt_txn_id;
-    PERFORM set_config('resync.deciding', '', true);
-    INSERT INTO public.payment_audit (pymt_txn_id, user_id, admin_id, payment_audit_action, payment_audit_credits, payment_audit_amount,
-                                      payment_audit_reason, payment_audit_credits_reversed)
-    VALUES (p_pymt_txn_id, v_txn.user_id, p_admin_id, 'rejected', v_txn.pymt_txn_credits, v_txn.pymt_txn_amount, v_reason, v_take);
-    RETURN jsonb_build_object('status', 'rejected', 'changed', true, 'credited', false, 'credits_taken_back', v_take,
-                              'balance', v_balance - v_take);
-END $$;
-
--- approve_payment (019) is replaced by confirm_payment. Nothing else called it.
-DROP FUNCTION IF EXISTS public.approve_payment(uuid, uuid);
-
--- ---------------------------------------------------------------------------------------------------------------------------
--- 8. Purchases that 019 left waiting: a request never approved gets its credits now (as every purchase does at submit), and
---    the others get their review state. Runs once: only rows still 'not_required' are touched. Notices count them.
--- ---------------------------------------------------------------------------------------------------------------------------
-DO $$ DECLARE rec record; v_count integer := 0; BEGIN
-    FOR rec IN SELECT pymt_txn_id, user_id, pymt_txn_credits, pymt_txn_status, pymt_txn_reviewed_at
-               FROM public.pymt_txn
-               WHERE pymt_txn_needs_review AND pymt_txn_review_state = 'not_required'
-               ORDER BY pymt_txn_created_at LOOP
-        v_count := v_count + 1;
-        PERFORM set_config('resync.deciding', rec.pymt_txn_id::text, true);
-        IF rec.pymt_txn_status = 'pending' THEN
-            PERFORM public.add_purchase_credits(rec.user_id, rec.pymt_txn_credits, rec.pymt_txn_id);
-            UPDATE public.pymt_txn SET pymt_txn_status = 'paid', pymt_txn_review_state = 'unreviewed' WHERE pymt_txn_id = rec.pymt_txn_id;
-        ELSIF rec.pymt_txn_status = 'paid' THEN
-            UPDATE public.pymt_txn SET pymt_txn_review_state = CASE WHEN rec.pymt_txn_reviewed_at IS NULL THEN 'unreviewed' ELSE 'confirmed' END
-             WHERE pymt_txn_id = rec.pymt_txn_id;
-        ELSIF rec.pymt_txn_status = 'rejected' THEN
-            UPDATE public.pymt_txn SET pymt_txn_review_state = 'rejected' WHERE pymt_txn_id = rec.pymt_txn_id;
-        END IF;
-        PERFORM set_config('resync.deciding', '', true);
-    END LOOP;
-    IF v_count > 0 THEN RAISE NOTICE 'Migration 020: % review request(s) from 019 were given their review state', v_count; END IF;
+    v_status := CASE WHEN v.pymt_txn_gateway_expires_at <= now() THEN 'expired' ELSE 'cancelled' END;
+    UPDATE public.pymt_txn SET pymt_txn_gateway_status = v_status, pymt_txn_status = 'failed'
+     WHERE pymt_txn_id = v.pymt_txn_id;
+    INSERT INTO public.payment_audit (pymt_txn_id, user_id, payment_audit_action, payment_audit_credits, payment_audit_amount)
+    VALUES (v.pymt_txn_id, v.user_id, 'gateway_' || v_status, v.pymt_txn_credits, v.pymt_txn_amount);
+    RETURN jsonb_build_object('pymt_txn_id', v.pymt_txn_id, 'status', v_status, 'changed', true);
 END $$;
 
 -- ---------------------------------------------------------------------------------------------------------------------------
--- 9. Only the server may call the money functions.
+-- 6. Expire pending checkouts past their time. Returns how many. The server calls it before it reads or pays a checkout.
 -- ---------------------------------------------------------------------------------------------------------------------------
-REVOKE ALL ON FUNCTION public.add_purchase_credits(uuid, integer, uuid) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.submit_instant_purchase(uuid, uuid, integer, double precision, text, text, text, text, text) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.confirm_payment(uuid, uuid) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.reject_payment(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.submit_instant_purchase(uuid, uuid, integer, double precision, text, text, text, text, text) TO service_role;
-GRANT EXECUTE ON FUNCTION public.confirm_payment(uuid, uuid) TO service_role;
-GRANT EXECUTE ON FUNCTION public.reject_payment(uuid, uuid, text) TO service_role;
+CREATE OR REPLACE FUNCTION public.expire_gateway_checkouts(p_now timestamptz)
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE v_count integer; BEGIN
+    WITH expired AS (
+        UPDATE public.pymt_txn SET pymt_txn_gateway_status = 'expired', pymt_txn_status = 'failed'
+         WHERE pymt_txn_gateway_status = 'pending' AND pymt_txn_gateway_expires_at <= p_now
+        RETURNING pymt_txn_id, user_id, pymt_txn_credits, pymt_txn_amount)
+    INSERT INTO public.payment_audit (pymt_txn_id, user_id, payment_audit_action, payment_audit_credits, payment_audit_amount)
+    SELECT pymt_txn_id, user_id, 'gateway_expired', pymt_txn_credits, pymt_txn_amount FROM expired;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    RETURN v_count;
+END $$;
+
+-- Only the server may call these.
+REVOKE ALL ON FUNCTION public.create_gateway_checkout(uuid, integer, double precision, text, timestamptz, text)
+    FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.complete_gateway_purchase(text, text, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.cancel_gateway_checkout(text, uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.expire_gateway_checkouts(timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.create_gateway_checkout(uuid, integer, double precision, text, timestamptz, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.complete_gateway_purchase(text, text, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.cancel_gateway_checkout(text, uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.expire_gateway_checkouts(timestamptz) TO service_role;
 
 COMMIT;
 NOTIFY pgrst, 'reload schema';
