@@ -122,6 +122,9 @@ def session_body(row: Dict[str, Any], balance: int) -> Dict[str, Any]:
 
 
 def _summary(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Money actually taken in: only purchases whose credits were added and kept. A pending, cancelled or expired checkout,
+    or a receipt purchase that was rejected, added nothing, so it is not counted (it still shows in the status counts)."""
+    rows = [r for r in rows if public_status(r["pymt_txn_status"]) == "approved"]
     return {"count": len(rows), "credits": sum(int(r["pymt_txn_credits"] or 0) for r in rows),
             "amount": round(sum(float(r["pymt_txn_amount"] or 0) for r in rows), 2)}
 

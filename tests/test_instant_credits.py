@@ -178,8 +178,8 @@ def test_overview_totals_and_the_philippine_day_boundary(api, monkeypatch):
     ]
     overview = api.call("GET", "/api/admin/overview", ADMIN).json()
     assert overview["philippine_date"] == "2026-12-12"
-    assert overview["all_time"] == {"count": 4, "credits": 31, "amount": 775.0}   # 25 pesos a credit in these rows
-    assert overview["today"] == {"count": 2, "credits": 21, "amount": 525.0}      # b and c, not a or d
+    assert overview["all_time"] == {"count": 2, "credits": 25, "amount": 625.0}   # only a and b added credits that were kept
+    assert overview["today"] == {"count": 1, "credits": 20, "amount": 500.0}      # b; c failed, so it took nothing in
     assert overview["by_status"] == {"pending": 0, "approved": 2, "rejected": 1, "failed": 1}
     assert overview["by_review_state"] == {"unreviewed": 1, "confirmed": 1, "rejected": 1, "not_required": 1}
     assert overview["unreviewed_count"] == 1
@@ -195,7 +195,7 @@ def test_overview_counts_the_gateway_statuses(api, monkeypatch):
     ]
     overview = api.call("GET", "/api/admin/overview", ADMIN).json()
     assert overview["by_gateway_status"] == {"pending": 1, "paid": 1, "cancelled": 1, "expired": 0}
-    assert overview["all_time"]["count"] == 4 and overview["unreviewed_count"] == 1
+    assert overview["all_time"]["count"] == 2 and overview["unreviewed_count"] == 1   # g1 paid and r1; pending and cancelled took nothing in
 
 
 # ----------------------------------------------------------------------------------------------------------------------------
