@@ -1,37 +1,51 @@
-"""Credit purchases (migrations/019_payment_verification.sql, 020_instant_credits.sql).
+"""Credit purchases through a checkout session (migrations/021_simulated_gateway.sql), and the monitoring view of all purchases.
 
-A purchase adds its credits at once: submit_instant_purchase records the purchase and its proof and adds the credits in one
-database call, so a student never waits for an administrator. Afterwards an administrator reviews it: confirm (no credits
-change) or reject (the unused credits of that purchase are taken back)."""
+Credits are added in one place: complete_gateway_purchase, reached only from a verified payment event. The webhook receives
+such events from the gateway; the test-mode pay step builds one and runs it through the same verification. Receipt purchases
+(migrations 019 and 020) are retired; their rows stay readable."""
 import asyncio
-import base64
-import binascii
+import json
 import logging
-import re
+import time
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from services.credits import CREDITS_ENABLED, UNLIMITED_BALANCE, credits_service
+from services import payment_gateway
+from services.credits import credits_service
 from services.db_service import DatabasePersistenceService
 
 logger = logging.getLogger("resync.payments")
 
 PHILIPPINE_TIME = timezone(timedelta(hours=8))   # the day boundary for "today" and date filters
 PACKAGES = {1: 25.0, 5: 25.0, 20: 22.5, 50: 20.0}   # credits -> price per credit (PHP); the server decides the price
-METHODS = ("gcash", "bank_transfer")   # the only ways to pay: each comes with a receipt that an administrator reviews
-PROOF_METHODS = METHODS
-CARD_REFUSED = "Card payments are not available. Pay by GCash or bank transfer and attach the receipt."
-PROOF_BUCKET = "payment-proofs"
-PROOF_MAX_BYTES = 2 * 1024 * 1024
-PROOF_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "application/pdf": "pdf"}
+GATEWAY_METHODS = ("gcash", "maya", "card")   # simulated: no money moves
+GATEWAY_STATUSES = ("pending", "paid", "cancelled", "expired")
+PAID_EVENT = "checkout_session.payment.paid"
 STATUSES = ("pending", "approved", "rejected", "failed")    # as the app names them; the database's 'paid' is 'approved'
 REVIEW_STATES = ("unreviewed", "confirmed", "rejected", "not_required")
+PROOF_BUCKET = "payment-proofs"
+PROOF_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "application/pdf": "pdf"}
 FIELDS = ("pymt_txn_id, user_id, pymt_txn_status, pymt_txn_credits, pymt_txn_amount, pymt_txn_provider, pymt_txn_created_at, "
           "pymt_txn_proof_reference, pymt_txn_proof_payer_name, pymt_txn_proof_file_path, pymt_txn_reviewed_at, "
-          "pymt_txn_reviewed_by, pymt_txn_reject_reason, pymt_txn_review_state, pymt_txn_credits_reversed")
-NOT_READY = "Purchases are not set up on the server yet (migration 020). No payment was recorded."
-FAILED = "Your payment was recorded as failed and no credits were added. Please try again."
+          "pymt_txn_reviewed_by, pymt_txn_reject_reason, pymt_txn_review_state, pymt_txn_credits_reversed, "
+          "pymt_txn_gateway_provider, pymt_txn_gateway_session_id, pymt_txn_gateway_status, pymt_txn_gateway_method, "
+          "pymt_txn_gateway_return_to, pymt_txn_gateway_expires_at, pymt_txn_gateway_paid_at")
+NOT_FOUND = "This checkout was not found."
+EXPIRED = "This checkout has expired. Start a new purchase."
+CANCELLED = "This checkout was cancelled. Start a new purchase."
+ALREADY_PAID = "This checkout is already paid, so it cannot be cancelled."
+SIGNATURE_REFUSED = "The signature is missing, wrong or too old."
+UNAVAILABLE = "We could not save this payment. Nothing was charged. Please try again."
+
+# A database refusal (raised by a function in migration 021) and the answer it becomes.
+REFUSALS = {
+    "SESSION_NOT_FOUND": (NOT_FOUND, 404),
+    "SESSION_CANCELLED": (CANCELLED, 409),
+    "SESSION_EXPIRED": (EXPIRED, 409),
+    "ALREADY_PAID": (ALREADY_PAID, 409),
+    "METHOD_NOT_ALLOWED": ("Choose GCash, Maya or Card.", 422),
+}
 
 
 class PaymentError(Exception):
@@ -40,21 +54,6 @@ class PaymentError(Exception):
     def __init__(self, message: str, status: int = 422) -> None:
         super().__init__(message)
         self.status = status
-
-
-DECISION_ERRORS = {
-    "NOT_ADMIN": ("Only an administrator can do this.", 403),
-    "OWN_PAYMENT": ("You cannot review your own payment.", 403),
-    "PAYMENT_NOT_FOUND": ("This payment was not found.", 404),
-    "ALREADY_DECIDED": ("This payment was already rejected. Its credits were already taken back.", 409),
-    "NOT_REVIEWABLE": ("This payment has nothing to review. No credits were added for it.", 409),
-    "REASON_REQUIRED": ("Give a reason of 3 to 500 characters.", 422),
-}
-
-
-def reference_key(reference: str) -> str:
-    """The reference number as the database compares it: spaces and dashes removed, upper case."""
-    return re.sub(r"[\s-]", "", reference).upper()
 
 
 def public_status(database_status: Optional[str]) -> Optional[str]:
@@ -73,34 +72,28 @@ def philippine_day(value: Any) -> date:
     return parse_time(value).astimezone(PHILIPPINE_TIME).date()
 
 
-def decode_proof(content_type: str, data: str) -> bytes:
-    """The proof's bytes, checked: an allowed type, at most 2 MB, and a file that really is that type."""
-    if content_type not in PROOF_TYPES:
-        raise PaymentError("Upload a PNG, JPEG, WebP or PDF file.", 422)
-    if len(data.rstrip("=")) * 3 // 4 > PROOF_MAX_BYTES:
-        raise PaymentError("The proof of payment is larger than 2 MB.", 413)
-    try:
-        raw = base64.b64decode(data, validate=True)
-    except (binascii.Error, ValueError):
-        raise PaymentError("The proof of payment is not valid base64.", 422)
-    real = ((content_type == "image/png" and raw.startswith(b"\x89PNG\r\n\x1a\n"))
-            or (content_type == "image/jpeg" and raw.startswith(b"\xff\xd8\xff"))
-            or (content_type == "image/webp" and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP")
-            or (content_type == "application/pdf" and raw.startswith(b"%PDF-")))
-    if not real:
-        raise PaymentError("That file is not a readable picture or PDF of a receipt.", 422)
-    return raw
+def centavos(amount: Any) -> int:
+    return round(float(amount) * 100)
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 def public_row(row: Dict[str, Any]) -> Dict[str, Any]:
     """A purchase as the app shows it. The storage path stays on the server."""
+    is_gateway = bool(row.get("pymt_txn_gateway_session_id"))
     return {
         "pymt_txn_id": row["pymt_txn_id"],
         "reference": f"RS-{str(row['pymt_txn_id'])[:8].upper()}",
         "status": public_status(row["pymt_txn_status"]),
         "credit_amount": row["pymt_txn_credits"],
         "amount": float(row["pymt_txn_amount"] or 0),
-        "method": row["pymt_txn_provider"],
+        "provider": "simulated" if is_gateway else "receipt",
+        "gateway_status": row.get("pymt_txn_gateway_status") if is_gateway else None,
+        "method": row.get("pymt_txn_gateway_method") if is_gateway else row.get("pymt_txn_provider"),
+        "session_id": row.get("pymt_txn_gateway_session_id"),
+        "paid_at": row.get("pymt_txn_gateway_paid_at"),
         "reference_number": row.get("pymt_txn_proof_reference"),
         "payer_name": row.get("pymt_txn_proof_payer_name"),
         "has_proof": bool(row.get("pymt_txn_proof_file_path")),
@@ -109,6 +102,22 @@ def public_row(row: Dict[str, Any]) -> Dict[str, Any]:
         "reject_reason": row.get("pymt_txn_reject_reason"),
         "review_state": row.get("pymt_txn_review_state") or "not_required",
         "credits_taken_back": int(row.get("pymt_txn_credits_reversed") or 0),
+    }
+
+
+def session_body(row: Dict[str, Any], balance: int) -> Dict[str, Any]:
+    """A checkout as the student and the web pages see it (the contract's shape)."""
+    return {
+        "session_id": row["pymt_txn_gateway_session_id"],
+        "status": row["pymt_txn_gateway_status"],
+        "amount": float(row["pymt_txn_amount"] or 0),
+        "credits": int(row["pymt_txn_credits"] or 0),
+        "method": row.get("pymt_txn_gateway_method"),
+        "created_at": row.get("pymt_txn_created_at"),
+        "expires_at": row.get("pymt_txn_gateway_expires_at"),
+        "paid_at": row.get("pymt_txn_gateway_paid_at"),
+        "balance": balance,
+        "return_to": row.get("pymt_txn_gateway_return_to") or "web",
     }
 
 
@@ -136,68 +145,125 @@ class PaymentService:
             logger.warning("Admin check failed: %s", error)
             return False
 
+    # -----------------------------------------------------------------------------------------------------------------------
+    # Checkout (the student's side)
+    # -----------------------------------------------------------------------------------------------------------------------
     @classmethod
-    async def submit(cls, user_id: str, credit_amount: int, method: str,
-                     proof: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        """Records the purchase with its proof and adds its credits, in one database call."""
-        if credit_amount not in PACKAGES:
-            raise PaymentError("Choose one of the credit packages.")
-        if method == "card":
-            raise PaymentError(CARD_REFUSED, 422)
-        if method not in METHODS:
-            raise PaymentError("Unknown payment method.", 422)
-        if method in PROOF_METHODS and not proof:
-            raise PaymentError("Attach the proof of payment: a screenshot or PDF of the receipt.")
-        raw = decode_proof(proof["content_type"], proof["proof_data"]) if method in PROOF_METHODS else None
-        if raw is not None and len(reference_key(proof["reference_number"])) < 4:
-            raise PaymentError("Enter the reference number from the receipt.")
+    async def _call(cls, name: str, params: Dict[str, Any]) -> Any:
+        """A database function. Its refusals become clear answers; anything else is 'nothing was charged'."""
         client = cls._client()
-        txn_id = str(uuid.uuid4())
-        amount = round(credit_amount * PACKAGES[credit_amount], 2)
-        path = f"{user_id}/{txn_id}/{uuid.uuid4()}.{PROOF_TYPES[proof['content_type']]}" if raw is not None else None
-        params = {"p_user_id": user_id, "p_pymt_txn_id": txn_id, "p_credits": credit_amount, "p_amount": amount,
-                  "p_provider": method, "p_proof_method": method if raw is not None else None,
-                  "p_reference": proof["reference_number"].strip() if raw is not None else None,
-                  "p_payer_name": proof.get("payer_name") if raw is not None else None, "p_file_path": path}
-
-        def _save():
-            if path:
-                client.storage.from_(PROOF_BUCKET).upload(path, raw, {"content-type": proof["content_type"]})
-            try:
-                return client.rpc("submit_instant_purchase", params).execute().data
-            except Exception:
-                if path:   # the purchase was not recorded, so its file belongs to nothing
-                    try:
-                        client.storage.from_(PROOF_BUCKET).remove([path])
-                    except Exception as error:
-                        logger.warning("Could not remove an unused proof file: %s", error)
-                raise
-
         try:
-            result = await asyncio.to_thread(_save)
-        except PaymentError:
-            raise
+            return await asyncio.to_thread(lambda: client.rpc(name, params).execute().data)
         except Exception as error:
             text = str(error)
-            if "PAYMENT_METHOD_NOT_ALLOWED" in text:
-                raise PaymentError(CARD_REFUSED, 422)
-            if "PROOF_REQUIRED" in text:
-                raise PaymentError("Attach the proof of payment: a screenshot or PDF of the receipt.", 422)
-            if "pymt_txn_reference_once" in text:
-                raise PaymentError("This reference number was already used for another payment.", 409)
-            if "submit_instant_purchase" in text or "PGRST202" in text or "pymt_txn_review_state" in text:
-                logger.error("Migration 020 is not applied: %s", error)
-                raise PaymentError(NOT_READY, 503)
-            logger.error("Could not record a payment for %s: %s", user_id, error)
-            raise PaymentError("We could not record your payment. Nothing was charged. Please try again.", 503)
-        if result.get("status") != "paid":
-            logger.error("Credits could not be added for payment %s: %s", txn_id, result.get("error"))
-            raise PaymentError(FAILED, 503)
-        balance = result["balance"] if CREDITS_ENABLED else UNLIMITED_BALANCE
-        return {"pymt_txn_id": txn_id, "checkout_reference": f"RS-{txn_id[:8].upper()}", "amount": amount,
-                "credit_amount": credit_amount, "balance": balance, "method": method, "status": "approved",
-                "review_state": "unreviewed"}
+            for code, (message, status) in REFUSALS.items():
+                if code in text:
+                    raise PaymentError(message, status)
+            logger.error("%s failed: %s", name, error)
+            raise PaymentError(UNAVAILABLE, 503)
 
+    @classmethod
+    async def _expire_due(cls) -> None:
+        await cls._call("expire_gateway_checkouts", {"p_now": _now().isoformat()})
+
+    @classmethod
+    async def _find_session(cls, session_id: str, user_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        client = cls._client()
+
+        def _fetch():
+            query = client.table("pymt_txn").select(FIELDS).eq("pymt_txn_gateway_session_id", session_id)
+            if user_id is not None:
+                query = query.eq("user_id", user_id)
+            return query.execute().data or []
+
+        found = await asyncio.to_thread(_fetch)
+        return found[0] if found else None
+
+    @classmethod
+    async def create_checkout(cls, user_id: str, credit_amount: int, return_to: str = "web") -> Dict[str, Any]:
+        """A pending purchase with a session. Credits and amount come from the package list, never from the caller."""
+        payment_gateway.ensure_configured()
+        if credit_amount not in PACKAGES:
+            raise PaymentError("Choose one of the credit packages.")
+        amount = round(credit_amount * PACKAGES[credit_amount], 2)
+        session_id = f"cs_sim_{uuid.uuid4().hex}"
+        expires_at = _now() + timedelta(minutes=payment_gateway.checkout_expiry_minutes())
+        await cls._call("create_gateway_checkout", {
+            "p_user_id": user_id, "p_credits": credit_amount, "p_amount": amount, "p_session_id": session_id,
+            "p_expires_at": expires_at.isoformat(), "p_return_to": return_to})
+        return {"session_id": session_id, "checkout_url": f"/pay/{session_id}",
+                "status": "pending", "amount": amount, "credits": credit_amount,
+                "expires_at": expires_at.isoformat(), "return_to": return_to}
+
+    @classmethod
+    async def get_session(cls, user_id: str, session_id: str) -> Dict[str, Any]:
+        await cls._expire_due()
+        row = await cls._find_session(session_id, user_id)
+        if row is None:
+            raise PaymentError(NOT_FOUND, 404)
+        return session_body(row, await credits_service.get_balance(user_id))
+
+    @classmethod
+    async def pay_session(cls, user_id: str, session_id: str, method: str) -> Dict[str, Any]:
+        """Test mode only. Builds the payment event the gateway would send, signs it and runs it through the same
+        verification and completion as the webhook."""
+        payment_gateway.ensure_configured()
+        if method not in GATEWAY_METHODS:
+            raise PaymentError("Choose GCash, Maya or Card.")
+        await cls._expire_due()
+        row = await cls._find_session(session_id, user_id)
+        if row is None:
+            raise PaymentError(NOT_FOUND, 404)
+        status = row["pymt_txn_gateway_status"]
+        if status == "cancelled":
+            raise PaymentError(CANCELLED, 409)
+        if status == "expired":
+            raise PaymentError(EXPIRED, 409)
+        if status != "paid":
+            event = {"id": f"evt_sim_{uuid.uuid4().hex}", "type": PAID_EVENT, "session_id": session_id,
+                     "method": method, "amount": centavos(row["pymt_txn_amount"])}
+            body = json.dumps(event, separators=(",", ":")).encode()
+            await cls.handle_event(body, payment_gateway.sign_event(body, int(time.time())))
+        row = await cls._find_session(session_id, user_id)
+        return session_body(row, await credits_service.get_balance(user_id))
+
+    @classmethod
+    async def cancel_session(cls, user_id: str, session_id: str) -> Dict[str, Any]:
+        await cls._expire_due()
+        if await cls._find_session(session_id, user_id) is None:
+            raise PaymentError(NOT_FOUND, 404)
+        await cls._call("cancel_gateway_checkout", {"p_session_id": session_id, "p_user_id": user_id})
+        row = await cls._find_session(session_id, user_id)
+        return session_body(row, await credits_service.get_balance(user_id))
+
+    # -----------------------------------------------------------------------------------------------------------------------
+    # The webhook: the only way credits are added. Used by the webhook route and by the test-mode pay step.
+    # -----------------------------------------------------------------------------------------------------------------------
+    @classmethod
+    async def handle_event(cls, body: bytes, header: Optional[str]) -> Dict[str, Any]:
+        if not payment_gateway.verify_event(header, body):
+            raise PaymentError(SIGNATURE_REFUSED, 401)
+        try:
+            event = json.loads(body)
+        except ValueError:
+            raise PaymentError("This is not a payment event.", 422)
+        if not isinstance(event, dict) or event.get("type") != PAID_EVENT:
+            return {"received": True, "processed": False, "credited": False}
+        session_id = str(event.get("session_id") or "")
+        row = await cls._find_session(session_id)
+        if row is None:
+            raise PaymentError(NOT_FOUND, 404)
+        if event.get("amount") != centavos(row["pymt_txn_amount"]):
+            raise PaymentError("The amount does not match this checkout.", 422)
+        await cls._expire_due()
+        result = await cls._call("complete_gateway_purchase", {
+            "p_session_id": session_id, "p_event_id": str(event.get("id") or ""), "p_method": event.get("method")})
+        return {"received": True, "processed": True, "credited": bool(result.get("credited")),
+                "session_id": session_id}
+
+    # -----------------------------------------------------------------------------------------------------------------------
+    # The student's history and the admin's monitoring
+    # -----------------------------------------------------------------------------------------------------------------------
     @classmethod
     async def list_for_user(cls, user_id: str, limit: int = 50) -> List[Dict[str, Any]]:
         client = cls._client()
@@ -220,25 +286,29 @@ class PaymentService:
 
     @classmethod
     async def overview(cls) -> Dict[str, Any]:
-        """Totals of all transactions, all time and today (Philippine day), with counts by status and by review state."""
+        """Totals of all transactions, all time and today (Philippine day), with counts by status, review state and gateway status."""
         rows = await cls._all_rows()
         today = datetime.now(PHILIPPINE_TIME).date()
         by_status = {name: 0 for name in STATUSES}
         by_review_state = {name: 0 for name in REVIEW_STATES}
+        by_gateway_status = {name: 0 for name in GATEWAY_STATUSES}
         for row in rows:
             status = public_status(row["pymt_txn_status"])
             by_status[status] = by_status.get(status, 0) + 1
             state = row.get("pymt_txn_review_state") or "not_required"
             by_review_state[state] = by_review_state.get(state, 0) + 1
+            if row.get("pymt_txn_gateway_status") in by_gateway_status:
+                by_gateway_status[row["pymt_txn_gateway_status"]] += 1
         return {"philippine_date": today.isoformat(),
                 "all_time": _summary(rows),
                 "today": _summary([row for row in rows if philippine_day(row["pymt_txn_created_at"]) == today]),
-                "by_status": by_status, "by_review_state": by_review_state,
+                "by_status": by_status, "by_review_state": by_review_state, "by_gateway_status": by_gateway_status,
                 "unreviewed_count": by_review_state["unreviewed"]}
 
     @classmethod
     async def list_for_admin(cls, status: str = "all", review_state: Optional[str] = None, date_from: Optional[date] = None,
-                             date_to: Optional[date] = None, limit: int = 50, offset: int = 0) -> Dict[str, Any]:
+                             date_to: Optional[date] = None, limit: int = 50, offset: int = 0,
+                             gateway_status: Optional[str] = None) -> Dict[str, Any]:
         """Transactions matching the filters, one page at a time, with who sent them, who reviewed them and the audit trail."""
         rows = await cls._all_rows()
 
@@ -246,6 +316,8 @@ class PaymentService:
             if status != "all" and public_status(row["pymt_txn_status"]) != status:
                 return False
             if review_state and (row.get("pymt_txn_review_state") or "not_required") != review_state:
+                return False
+            if gateway_status and row.get("pymt_txn_gateway_status") != gateway_status:
                 return False
             day = philippine_day(row["pymt_txn_created_at"])
             return (date_from is None or day >= date_from) and (date_to is None or day <= date_to)
@@ -293,7 +365,7 @@ class PaymentService:
 
     @classmethod
     async def proof_file(cls, user_id: str, pymt_txn_id: str, admin: bool):
-        """(bytes, content type) of a purchase's proof: for the administrator, or for the person who sent it."""
+        """(bytes, content type) of an old receipt's proof: for the administrator, or for the person who sent it."""
         client = cls._client()
 
         def _fetch():
@@ -309,30 +381,6 @@ class PaymentService:
         data, path = await asyncio.to_thread(_fetch)
         kinds = {suffix: kind for kind, suffix in PROOF_TYPES.items()}
         return data, kinds.get(path.rsplit(".", 1)[-1], "application/octet-stream")
-
-    @classmethod
-    async def confirm(cls, admin_id: str, pymt_txn_id: str) -> Dict[str, Any]:
-        return await cls._decide("confirm_payment", {"p_admin_id": admin_id, "p_pymt_txn_id": pymt_txn_id}, admin_id, pymt_txn_id)
-
-    @classmethod
-    async def reject(cls, admin_id: str, pymt_txn_id: str, reason: str) -> Dict[str, Any]:
-        return await cls._decide("reject_payment", {"p_admin_id": admin_id, "p_pymt_txn_id": pymt_txn_id, "p_reason": reason},
-                                 admin_id, pymt_txn_id)
-
-    @classmethod
-    async def _decide(cls, function: str, params: Dict[str, Any], admin_id: str, pymt_txn_id: str) -> Dict[str, Any]:
-        client = cls._client()
-
-        try:
-            result = await asyncio.to_thread(lambda: client.rpc(function, params).execute().data)
-        except Exception as error:
-            for code, (message, status) in DECISION_ERRORS.items():
-                if code in str(error):
-                    raise PaymentError(message, status)
-            logger.error("%s on payment %s failed: %s", function, pymt_txn_id, error)
-            raise PaymentError("The review could not be saved. Nothing changed. Please try again.", 503)
-        logger.info("%s on payment %s by admin %s", function, pymt_txn_id, admin_id)
-        return {**result, "status": public_status(result.get("status"))}
 
 
 payment_service = PaymentService()

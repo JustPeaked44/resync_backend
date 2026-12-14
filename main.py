@@ -33,6 +33,7 @@ from services.citation import CitationAuditService
 from services.db_service import DatabasePersistenceService, RUN_TABLE, RUN_ID, RUN_STATUS, RUN_ERROR, RUN_CREATED, RUN_RESULT, DISCARDED_MESSAGE
 from services.notification import NotificationDeliveryService
 from services.credits import credits_service
+from services import payment_gateway
 from services.payments import payment_service, PaymentError
 from services.scoring import compute_citation_integrity
 from services.section_cache import SectionCache
@@ -365,12 +366,6 @@ async def _check_scan_rate_limit(user_id: str) -> None:
 # false in production to 404 them.
 # ---------------------------------------------------------------------------
 ENABLE_TEST_ENDPOINTS = os.getenv("ENABLE_TEST_ENDPOINTS", "false").strip().lower() in ("true", "1", "yes")
-
-def _require_simulated_payments() -> None:
-    """Credits are granted without a verified payment (capstone sandbox). Set SIMULATED_PAYMENTS_ENABLED=false before real money is involved."""
-    if os.getenv("SIMULATED_PAYMENTS_ENABLED", "true").strip().lower() not in ("true", "1", "yes"):
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Credit purchases are not available right now.")
-
 
 def _require_test_endpoints_enabled() -> None:
     if not ENABLE_TEST_ENDPOINTS:
@@ -2054,8 +2049,7 @@ async def submit_issue_feedback(
 # ---------------------------------------------------------------------------
 # Credits Endpoints — pay-per-scan ledger
 #
-# A purchase records its proof and adds its credits at once; an administrator reviews it afterwards
-# (services/payments.py, migrations/019_payment_verification.sql and 020_instant_credits.sql).
+# Credits are bought through a checkout session, paid in test mode (services/payments.py, migrations/021_simulated_gateway.sql).
 # ---------------------------------------------------------------------------
 
 class DeviceRegistration(BaseModel):
@@ -2557,39 +2551,23 @@ async def google_doc_as_docx(
                     headers={"X-Doc-Filename": quote(filename), "Access-Control-Expose-Headers": "X-Doc-Filename"})
 
 
-class PurchaseProof(BaseModel):
-    reference_number: str = Field(..., min_length=4, max_length=40, pattern=r"^[A-Za-z0-9 \-]+$")
-    payer_name: Optional[str] = Field(default=None, max_length=120)
-    file_name: Optional[str] = Field(default=None, max_length=200)
-    content_type: str
-    proof_data: str = Field(..., description="The receipt picture or PDF, base64 encoded")
-
-
-class PurchaseRequest(BaseModel):
+class CheckoutRequest(BaseModel):
     credit_amount: int = Field(..., gt=0, le=100)
-    # Required. "card" is read so the service can refuse it with the reason; card payments are not available.
-    method: str = Field(..., pattern="^(card|gcash|bank_transfer)$")
-    proof: Optional[PurchaseProof] = None
+    return_to: Literal["web", "app"] = "web"
 
 
-class PurchaseResponse(BaseModel):
-    pymt_txn_id: str
-    checkout_reference: str
-    amount: float
-    credit_amount: int
-    balance: int          # includes the credits of this purchase: they are added at once
-    method: str
-    status: str           # "approved": the credits are in the balance; the administrator reviews it afterwards
-    review_state: str     # "unreviewed" until an administrator confirms or rejects it
-
-
-class RejectRequest(BaseModel):
-    reason: str = Field(..., min_length=3, max_length=500)
+class PayRequest(BaseModel):
+    method: Literal["gcash", "maya", "card"]
 
 
 @app.exception_handler(PaymentError)
 async def _payment_refused(request, exc):
     return JSONResponse(status_code=exc.status, content={"detail": str(exc)})
+
+
+@app.exception_handler(payment_gateway.GatewayUnavailable)
+async def _gateway_unavailable(request, exc):
+    return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content={"detail": str(exc)})
 
 
 async def get_admin_user_id(authenticated_user_id: str = Depends(get_authenticated_user_id)) -> str:
@@ -2606,6 +2584,12 @@ def _payment_id(value: str) -> str:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="This payment request was not found.")
 
 
+def _session_id(value: str) -> str:
+    if not re.fullmatch(r"cs_sim_[0-9a-f]{32}", value):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="This checkout was not found.")
+    return value
+
+
 def _proof_response(data: bytes, content_type: str):
     from fastapi.responses import Response
     return Response(content=data, media_type=content_type, headers={
@@ -2613,31 +2597,43 @@ def _proof_response(data: bytes, content_type: str):
         "Content-Security-Policy": "default-src 'none'; img-src 'self'; sandbox"})
 
 
-@app.post(
-    "/api/credits/purchase",
-    response_model=PurchaseResponse,
-    summary="Buy credits (added at once; an administrator reviews it afterwards)",
-    description=("Records the purchase with its proof and adds its credits in the same step. The price is set by the server. "
-                 "An administrator reviews the purchase afterwards; a purchase they reject takes back its unused credits."),
-    tags=["Credits"],
-)
-async def purchase_credits(
-    body: PurchaseRequest,
-    x_user_id: str = Header(..., alias="X-User-Id", description="Supabase auth user UUID"),
-    authenticated_user_id: str = Depends(get_authenticated_user_id),
-) -> PurchaseResponse:
-    _assert_owner(authenticated_user_id, x_user_id)
-    _require_simulated_payments()
-    proof = body.proof.model_dump() if body.proof else None
-    return PurchaseResponse(**await payment_service.submit(x_user_id, body.credit_amount, body.method, proof))
+@app.post("/api/payments/checkout", summary="Start a checkout for a credit package", tags=["Payments"])
+async def start_checkout(body: CheckoutRequest, authenticated_user_id: str = Depends(get_authenticated_user_id)):
+    return await payment_service.create_checkout(authenticated_user_id, body.credit_amount, body.return_to)
 
 
-@app.get("/api/credits/payments", summary="My payment requests and their status", tags=["Credits"])
+@app.get("/api/payments/{session_id}", summary="A checkout's status (its owner only)", tags=["Payments"])
+async def get_checkout(session_id: str, authenticated_user_id: str = Depends(get_authenticated_user_id)):
+    return await payment_service.get_session(authenticated_user_id, _session_id(session_id))
+
+
+@app.post("/api/payments/{session_id}/pay", summary="Pay a checkout in test mode (simulated gateway only)", tags=["Payments"])
+async def pay_checkout(session_id: str, body: PayRequest, authenticated_user_id: str = Depends(get_authenticated_user_id)):
+    return await payment_service.pay_session(authenticated_user_id, _session_id(session_id), body.method)
+
+
+@app.post("/api/payments/{session_id}/cancel", summary="Cancel a checkout that is not paid yet (its owner only)", tags=["Payments"])
+async def cancel_checkout(session_id: str, authenticated_user_id: str = Depends(get_authenticated_user_id)):
+    return await payment_service.cancel_session(authenticated_user_id, _session_id(session_id))
+
+
+@app.post("/api/payments/webhook", summary="Payment events from the gateway (signature required)", tags=["Payments"])
+async def payment_webhook(request: Request):
+    return await payment_service.handle_event(await request.body(),
+                                              request.headers.get(payment_gateway.SIGNATURE_HEADER))
+
+
+@app.post("/api/credits/purchase", include_in_schema=False)
+async def retired_receipt_purchase():
+    raise HTTPException(status_code=status.HTTP_410_GONE, detail="Purchases now go through checkout.")
+
+
+@app.get("/api/credits/payments", summary="My purchases and their status", tags=["Credits"])
 async def my_payments(authenticated_user_id: str = Depends(get_authenticated_user_id)):
     return {"items": await payment_service.list_for_user(authenticated_user_id)}
 
 
-@app.get("/api/credits/payments/{pymt_txn_id}/proof", summary="The proof I uploaded", tags=["Credits"])
+@app.get("/api/credits/payments/{pymt_txn_id}/proof", summary="The proof of an old receipt I uploaded", tags=["Credits"])
 async def my_payment_proof(pymt_txn_id: str, authenticated_user_id: str = Depends(get_authenticated_user_id)):
     return _proof_response(*await payment_service.proof_file(authenticated_user_id, _payment_id(pymt_txn_id), admin=False))
 
@@ -2647,15 +2643,16 @@ async def admin_me(authenticated_user_id: str = Depends(get_authenticated_user_i
     return {"is_admin": await payment_service.is_admin(authenticated_user_id)}
 
 
-@app.get("/api/admin/overview", summary="Totals of all transactions, all time and today (Philippine day)", tags=["Admin"])
+@app.get("/api/admin/overview", summary="Totals of all purchases, all time and today (Philippine day)", tags=["Admin"])
 async def admin_overview(admin_id: str = Depends(get_admin_user_id)):
     return await payment_service.overview()
 
 
-@app.get("/api/admin/payments", summary="All transactions, filtered and paged", tags=["Admin"])
+@app.get("/api/admin/payments", summary="All purchases, filtered and paged (monitoring only)", tags=["Admin"])
 async def admin_payments(
     status_filter: str = Query("all", alias="status", pattern="^(all|pending|approved|rejected|failed)$"),
     review_state: Optional[str] = Query(None, pattern="^(unreviewed|confirmed|rejected|not_required)$"),
+    gateway_status: Optional[str] = Query(None, pattern="^(pending|paid|cancelled|expired)$"),
     date_from: Optional[date] = Query(None, alias="from", description="Philippine date, inclusive: YYYY-MM-DD"),
     date_to: Optional[date] = Query(None, alias="to", description="Philippine date, inclusive: YYYY-MM-DD"),
     limit: int = Query(50, ge=1, le=200),
@@ -2664,23 +2661,19 @@ async def admin_payments(
 ):
     if date_from and date_to and date_from > date_to:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="'from' must not be after 'to'.")
-    return await payment_service.list_for_admin(status_filter, review_state, date_from, date_to, limit, offset)
+    return await payment_service.list_for_admin(status_filter, review_state, date_from, date_to, limit, offset,
+                                                gateway_status=gateway_status)
 
 
-@app.get("/api/admin/payments/{pymt_txn_id}/proof", summary="A purchase's proof of payment", tags=["Admin"])
+@app.get("/api/admin/payments/{pymt_txn_id}/proof", summary="An old receipt's proof of payment", tags=["Admin"])
 async def admin_payment_proof(pymt_txn_id: str, admin_id: str = Depends(get_admin_user_id)):
     return _proof_response(*await payment_service.proof_file(admin_id, _payment_id(pymt_txn_id), admin=True))
 
 
-@app.post("/api/admin/payments/{pymt_txn_id}/confirm", summary="Confirm an unreviewed purchase (adds no credits)", tags=["Admin"])
-async def admin_confirm(pymt_txn_id: str, admin_id: str = Depends(get_admin_user_id)):
-    return await payment_service.confirm(admin_id, _payment_id(pymt_txn_id))
-
-
-@app.post("/api/admin/payments/{pymt_txn_id}/reject", summary="Reject an unreviewed purchase: take back its unused credits",
-          tags=["Admin"])
-async def admin_reject(pymt_txn_id: str, body: RejectRequest, admin_id: str = Depends(get_admin_user_id)):
-    return await payment_service.reject(admin_id, _payment_id(pymt_txn_id), body.reason.strip())
+@app.api_route("/api/admin/payments/{pymt_txn_id}/confirm", methods=["POST"], include_in_schema=False)
+@app.api_route("/api/admin/payments/{pymt_txn_id}/reject", methods=["POST"], include_in_schema=False)
+async def retired_admin_decisions(pymt_txn_id: str):
+    raise HTTPException(status_code=status.HTTP_410_GONE, detail="The admin page is monitoring only.")
 
 
 @app.get(
