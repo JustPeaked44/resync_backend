@@ -129,7 +129,7 @@ def test_device_registration_moves_an_existing_player_and_delete_checks_owner(mo
     assert rows == {}
 
 
-def test_balance_uses_ledger_rpc_and_a_purchase_is_filed_under_the_buyer(monkeypatch):
+def test_balance_uses_ledger_rpc_and_a_checkout_is_filed_under_the_buyer(monkeypatch):
     calls = []
 
     class DB:
@@ -145,16 +145,16 @@ def test_balance_uses_ledger_rpc_and_a_purchase_is_filed_under_the_buyer(monkeyp
 
     monkeypatch.setattr(credits.DatabasePersistenceService, "get_client", DB)
     monkeypatch.setattr(credits, "CREDITS_ENABLED", True)
+    monkeypatch.setenv("PAYMENT_PROVIDER", "simulated")
+    monkeypatch.setenv("SIMULATED_GATEWAY_SECRET", "test-secret")
     from services import payments
-    monkeypatch.setattr(payments, "CREDITS_ENABLED", True)
     assert asyncio.run(credits.CreditsService.get_balance("owner")) == 7
-    receipt = {"reference_number": "GC-55-55", "content_type": "image/png", "proof_data": "iVBORw0KGgo="}
-    result = asyncio.run(payments.payment_service.submit("owner", 5, "gcash", receipt))
+    result = asyncio.run(payments.payment_service.create_checkout("owner", 5))
     assert calls[0] == ("get_credit_balance", {"p_user_id": "owner"})
     name, args = calls[1]
-    assert name == "submit_instant_purchase" and args["p_user_id"] == "owner" and "subscription_id" not in args
-    assert args["p_credits"] == 5 and args["p_provider"] == "gcash" and args["p_amount"] == 125.0
-    assert result["amount"] == 125.0 and result["credit_amount"] == 5 and result["balance"] == 12 and result["status"] == "approved"
+    assert name == "create_gateway_checkout" and args["p_user_id"] == "owner" and "subscription_id" not in args
+    assert args["p_credits"] == 5 and args["p_amount"] == 125.0 and args["p_session_id"] == result["session_id"]
+    assert result["amount"] == 125.0 and result["credits"] == 5 and result["checkout_url"] == f"/pay/{result['session_id']}"
 
 
 def test_notification_uses_registered_player_and_reports_push_delivery(monkeypatch):

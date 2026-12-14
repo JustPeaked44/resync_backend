@@ -341,4 +341,4 @@ def test_020_stops_before_changing_anything_when_references_collide(server):
         conn.execute(M020)
     assert "DUPLICATE_REFERENCES" in str(error.value) and "GC1" in str(error.value)
     assert one(box, "SELECT count(*) FROM pg_indexes WHERE indexname = 'pymt_txn_reference_once'"
-                    " AND indexdef LIKE '%lower(btrim%'") == 1
+                    " AND indexdef LIKE '%%lower(btrim%%'") == 1

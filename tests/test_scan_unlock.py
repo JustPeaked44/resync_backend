@@ -7,7 +7,6 @@ from fastapi import HTTPException
 
 import main
 from services import credits
-from services import payments
 
 
 def test_two_concurrent_unlocks_charge_once(monkeypatch):
@@ -146,87 +145,6 @@ class _Table:
         for row in found:
             row.update(self.change or {})
         return type("R", (), {"data": found})()
-
-
-class _Wallet:
-    def __init__(self):
-        self.tables, self.balance, self.purchases, self.files = {}, 0, [], {}
-
-    @property
-    def storage(self):
-        return self
-
-    def from_(self, bucket):
-        return self
-
-    def upload(self, path, data, options):
-        self.files[path] = data
-
-    def remove(self, paths):
-        for path in paths:
-            self.files.pop(path, None)
-
-    def table(self, name):
-        return _Table(self, name)
-
-    def rpc(self, name, args):
-        wallet = self
-
-        class Call:
-            def execute(self_inner):
-                if name == "get_credit_balance":
-                    return type("R", (), {"data": wallet.balance})()
-                assert name == "submit_instant_purchase", name
-                wallet.tables.setdefault("pymt_txn", []).append({
-                    "pymt_txn_id": args["p_pymt_txn_id"], "user_id": args["p_user_id"], "pymt_txn_status": "paid",
-                    "pymt_txn_needs_review": True, "pymt_txn_review_state": "unreviewed", "pymt_txn_credits": args["p_credits"]})
-                key = "purchase:" + args["p_pymt_txn_id"]
-                if key not in wallet.purchases:
-                    wallet.purchases.append(key)
-                    wallet.balance += args["p_credits"]
-                return type("R", (), {"data": {"status": "paid", "credited": True, "balance": wallet.balance}})()
-        return Call()
-
-
-@pytest.fixture
-def wallet(monkeypatch):
-    db = _Wallet()
-    monkeypatch.setattr(credits.DatabasePersistenceService, "get_client", lambda: db)
-    monkeypatch.setattr(credits, "CREDITS_ENABLED", True)
-    monkeypatch.setattr(payments, "CREDITS_ENABLED", True)
-    return db
-
-
-RECEIPT = {"reference_number": "GC-20-20", "content_type": "image/png", "proof_data": "iVBORw0KGgo="}
-
-
-def test_a_purchase_is_recorded_for_review_and_its_credits_are_added_at_once(wallet):
-    result = asyncio.run(payments.payment_service.submit("user", 20, "gcash", RECEIPT))
-    assert result["amount"] == 450.0 and result["status"] == "approved" and result["checkout_reference"].startswith("RS-")
-    assert result["review_state"] == "unreviewed" and result["balance"] == 20
-    row = wallet.tables["pymt_txn"][0]
-    assert row["pymt_txn_status"] == "paid" and row["pymt_txn_needs_review"] and row["user_id"] == "user"
-    assert wallet.balance == 20 and wallet.purchases == ["purchase:" + row["pymt_txn_id"]]
-
-
-def test_the_price_cannot_be_chosen_by_the_buyer(wallet):
-    with pytest.raises(payments.PaymentError):
-        asyncio.run(payments.payment_service.submit("user", 7, "gcash", RECEIPT))   # not a package
-    assert wallet.balance == 0 and wallet.tables.get("pymt_txn", []) == []
-
-
-def test_gcash_and_bank_purchases_need_a_proof(wallet):
-    for method in ("gcash", "bank_transfer"):
-        with pytest.raises(payments.PaymentError):
-            asyncio.run(payments.payment_service.submit("user", 5, method))
-    assert wallet.tables.get("pymt_txn", []) == []
-
-
-def test_the_endpoint_refuses_someone_elses_account(wallet):
-    with pytest.raises(HTTPException) as exc:
-        asyncio.run(main.purchase_credits(main.PurchaseRequest(credit_amount=5, method="gcash"), x_user_id="victim",
-                                          authenticated_user_id="me"))
-    assert exc.value.status_code in (401, 403)
 
 
 def test_the_old_credits_enabled_setting_no_longer_turns_credits_off(monkeypatch):
