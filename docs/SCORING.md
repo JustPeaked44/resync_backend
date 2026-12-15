@@ -1,10 +1,63 @@
 # How Resync scores a manuscript
 
-Scoring version: `scoring-2026-12-09` (stored in every report as `scoring.scoring_version`, and shown in the score explanation and in the PDF).
+Scoring version: `scoring-2026-12-15` (stored in every report as `scoring.scoring_version`, and shown in the score explanation and in the PDF).
 
 The newest rules are in the last sections (32 onward; the credits a check can earn are in section 36; neighbour checks were removed in section 38); where an earlier section disagrees with them, the newest one applies.
 
 A report keeps the rules it was scored with. A report made with older rules says so ("Newer rules exist: scan again to use them"), so its numbers are never mistaken for the current rules. Bump `SCORING_VERSION` in `services/v7_scan.py` and `CURRENT_SCORING_VERSION` in the frontend (`src/screens/results/traceability.ts`) together on every rule change.
+
+## Current rules (scoring-2026-12-15): one Overall Score from the evaluated pairings
+
+**Adviser decision:** the four categories (Context, Operational, Logical, Evidence) are no longer scored. They are a framework that
+explains and validates why a pairing is compared (docs/PAIRING_FRAMEWORK.md). Nothing below depends on a category score, and no
+category score is shown. Everything from section 1 on that scores a category describes the earlier method.
+
+**Formula** (server default, profile `penalty_v1`):
+
+    Overall = 100 - (points of every distinct confirmed problem), never below 0.
+    Points: Critical 15, Moderate 5, Minor 1.
+
+**How one pairing contributes** (`services/overall_score.py`; every pairing is a row of `scoring.ledger`):
+
+| Row result | Meaning | Points |
+|---|---|---|
+| `problem` | Both statements are quoted and cannot both stand. Charged once, at its worst grade, even when two categories found it | 15, 5 or 1 |
+| `aligned` | Evaluated, nothing quotable | 0 |
+| `duplicate` | The same sentence is already charged to another pairing | 0 |
+| `held` | A suspect the second reading did not confirm, listed under To check | 0 |
+| `not_selected` | Left out by the review limit | 0, and no score is shown if any listed pairing is `not_evaluated` |
+| `not_evaluated` | The AI review did not finish for it | 0, and **no score is shown** |
+| `outside_lists` | Read, but on no category's list | 0 |
+
+`scoring.coverage` counts the rows and says when the report is `complete`, `limited`, `incomplete` or `none`. An unevaluated,
+skipped, duplicate or unlisted pairing is never treated as an inconsistency.
+
+**Strict rules added 2026-12-16 (same version, local work):**
+
+1. **A pairing counts when it is on a category list** (docs/PAIRING_MATRIX.md). With a verified published source it is described as backed by
+   it; without one (including the four sources that could not be found: Jose 2026, Sahbaz et al. 2026, Gottardi et al., Pangket et al. 2023) it
+   is a **Resync design rule, pending expert validation**, and still counts (project owner's decision, 2026-12-16). A pair on no list is read;
+   a confirmed finding in it is shown ("held") and takes no points. The category the AI labelled a finding with does not decide whether the
+   pair counts (a test showed a stricter rule hid a planted defect).
+2. **A sentence is charged once.** Two problems that quote the same sentence are one inconsistency: the worst grade is charged, the other is
+   a `duplicate` and its advice is dropped (`overall_score._verdicts`, `tie_recommendations`).
+3. **Every recommendation says what it did to the score** (`score_effect`): its points, a writing tip (0), or why it took none.
+4. See docs/PAIRING_MATRIX.md (generated) for every pairing, its source and whether it counts, and docs/AUDIT_2026-12-16.md for the audit.
+
+**Why points are absolute, not divided by the number of pairings.** A deduction belongs to one confirmed problem, so adding pairings
+that agree cannot lower the score, and a paper is not marked down for having more sections or generating more pairings (test:
+`test_more_aligned_pairings_never_lower_the_score`). Dividing by the number of pairings would let aligned pairings hide a problem.
+**Open, not decided here:** a long paper can contain more problems than a short one. Scoring by problems per length (as translation-quality
+scoring does) needs a divisor and a scale that no one has validated; adding one now would be an arbitrary constant. This needs the
+adviser's decision and a study of real manuscripts. The report states coverage so the reader sees how much was evaluated.
+
+**What is measured and what is not.** The score measures the confirmed inconsistencies the AI could quote. It is not a measure of the
+quality of the research. The grades and the points (1 and 5 from Freitag et al., 2021, for translation quality; 15 is the owner's choice)
+are not validated for theses. Tests prove the arithmetic; they do not prove the score is a valid or reliable measure.
+
+**Older reports** keep the numbers they were saved with and are labelled "scored with the earlier method". They carry no ledger, so
+the website shows their saved overall only, with no category scores, and asks for a new scan. Nothing is recalculated silently.
+
 
 | Version | What changed |
 |---|---|
@@ -21,6 +74,7 @@ A report keeps the rules it was scored with. A report made with older rules says
 | `scoring-2026-11-30` | **Area = 100 minus a fixed cost per verified problem** (Critical 30, Moderate 15, Minor 5), whatever the length of the paper. A result called significant with p above 0.05 is found. "Table 2 shows..." paragraphs are read again. See section 22. |
 | `scoring-2026-11-30.2` | **Objective-first check**, the **AI's own area** for its findings, a finding the recheck misses is **lowered, not dropped**, near-exact quotes stand, and every recommendation says **where it came from**. See section 23. |
 | `scoring-2026-12-02.4` | **A check earns only 1.0, 0.5, 0.25 or 0.0.** A weak link, an unfinished AI review and an unconfirmed subject earn the nearest of 0.5, 0.25 and 0.0 to the model's rating, not the rating itself. See section 36. |
+| `scoring-2026-12-15` | **One Overall Score**: 100 minus every distinct confirmed problem; categories label pairings and are not scored; a ledger lists every pairing. |
 | `scoring-2026-12-02.5` | **No advice under a description, table or diagram.** A recommendation is never given for a sentence under a part headed as one, and no linking sentence is asked for next to it. See section 37. |
 The code is `manuscript_score`, `_check`, `enforce_severity`, `score_cap` and `scoring_summary` in `services/v7_scan.py`.
 How the pairs are chosen is in [PAIRING.md](PAIRING.md).

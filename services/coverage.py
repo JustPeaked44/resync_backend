@@ -406,5 +406,6 @@ def _finalize_verified(breakdown, flow, status):
     # Owner decision 2026-12-13: the overall loses every point found (1, 5, 15). Averaging the areas shrank each to a quarter.
     for entry in breakdown.values():
         entry["coverage"]["overall"] = "deductions"
-    lost = sum(d["points"] for entry in breakdown.values() for d in entry.get("deductions") or [])
-    return breakdown, float(max(0.0, 100 - lost))
+    # scoring-2026-12-15: a pairing is charged once, at its worst grade, even when two categories both found it (overall_score.py)
+    from services import overall_score
+    return breakdown, float(max(0.0, 100 - overall_score.points_lost(flow)))

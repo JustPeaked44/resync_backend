@@ -244,7 +244,8 @@ async def reconcile(flow, sections) -> Optional[Dict[str, Any]]:
 
 def _scores(report) -> Dict[str, Any]:
     breakdown = report.get("dimension_breakdown") or {}
-    return {"overall": report.get("overall_coherence_score"), **{name: (breakdown.get(name) or {}).get("score") for name in AREA.values()}}
+    areas = {name: (breakdown.get(name) or {}).get("score") for name in AREA.values()}
+    return {"overall": report.get("overall_coherence_score"), **{name: score for name, score in areas.items() if isinstance(score, (int, float))}}   # categories are no longer scored (2026-12-15)
 
 
 def record(outcome: Dict[str, Any], previous: Dict[str, Any], overall: float, breakdown: Dict[str, Any]) -> Dict[str, Any]:

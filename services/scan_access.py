@@ -61,6 +61,9 @@ def display_counts(result):
     failures = [dimension["failures"] for dimension in breakdown.values()
                 if isinstance(dimension, dict) and isinstance(dimension.get("failures"), list)]
     lost = {failure.get("order") for group in failures for failure in group}
+    ledger = (result.get("scoring") or {}).get("ledger")
+    if ledger:   # one score from the evaluated pairings: the pairings that lost points are the ledger's problems
+        failures, lost = [ledger], {row.get("order") for row in ledger if row.get("points")}
     scored = [pair for pair in pairs if pair.get("scores", {}).get("overall_coherence") is not None
               and pair.get("order") not in advice]
     return {
@@ -132,6 +135,8 @@ def locked_scan_view(result):
     # the area review quotes the paper: those quotes are part of the full report
     for area in ((view["ai_synthesis"].get("review_status") or {}).get("area_review") or {}).values():
         area["comparisons"] = []
+    for row in (view.get("scoring") or {}).get("ledger") or []:   # the ledger quotes the paper too
+        row["evidence"] = []
     for key in ("proof", "to_check"):   # they quote the paper too
         if (view["ai_synthesis"].get("review_status") or {}).get(key):
             view["ai_synthesis"]["review_status"][key] = []

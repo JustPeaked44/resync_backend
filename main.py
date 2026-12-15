@@ -588,6 +588,8 @@ class RecommendationReport(BaseModel):
     recommended_revision: str
     recommendation_text: str
     recommendation_priority: str
+    # What this advice did to the Overall Score (scoring-2026-12-15): its points, or why it took none.
+    score_effect: Optional[str] = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CitationReport(BaseModel):
@@ -1005,16 +1007,27 @@ async def _execute_scan_pipeline(
         from services import coverage as _coverage
         breakdown, verified_overall = _coverage.finalize(breakdown, manuscript_flow, review_status)
         no_verified_score, overall_score = verified_overall is None, verified_overall or 0.0
-    revision_record = None
-    outcome = (review_status or {}).pop("revision", None)
-    if outcome is not None and previous_report:
-        from services import revision as _revision
-        revision_record = _revision.record(outcome, previous_report, overall_score, breakdown)
     scoring_info = scoring_summary(manuscript_flow, breakdown, review_status)
     from services import gemini as _gemini
     scoring_info["limitations"] += _gemini.partly_read(sections)
     if no_verified_score:
         scoring_info["no_score"] = True
+    if _profiles.enabled("penalty_v1"):
+        # scoring-2026-12-15: one Overall Score from the evaluated pairings. The four categories label pairings and have no score.
+        from services import overall_score as _overall
+        scoring_info.update(_overall.summary(manuscript_flow, review_status))
+        recommendations = _overall.tie_recommendations(recommendations, scoring_info["ledger"])
+        scoring_info["not_applicable_categories"] = {}
+        scoring_info["score_cap"] = dict(scoring_info["score_cap"], note=f"Overall Score: {overall_score:g}%" if not no_verified_score
+                                         else "No Overall Score: not every listed pairing could be evaluated.")
+        for entry in breakdown.values():
+            entry["score"], entry["exact"] = "N/A", None
+            entry["na_reason"] = "Categories are not scored: they label the pairings behind the one Overall Score."
+    revision_record = None
+    outcome = (review_status or {}).pop("revision", None)
+    if outcome is not None and previous_report:
+        from services import revision as _revision
+        revision_record = _revision.record(outcome, previous_report, overall_score, breakdown)
 
     # ------------------------------------------------------------------
     # Step 5 – Citation Audit (result of the task started above)

@@ -209,7 +209,7 @@ def whole_percent(value):
     exact = round(value, 6)   # 94.99999999 is float noise
     whole = float(math.floor(exact + 0.5))
     return min(whole, PERFECT_SHOWN_BELOW) if whole >= 100 and exact < 100 else whole
-SCORING_VERSION = "scoring-2026-12-13.2"   # long sections are read whole; the server applies the strict profiles (1, 5, 15 points). Bump on every rule change.
+SCORING_VERSION = "scoring-2026-12-15"   # one Overall Score from the evaluated pairings; the four categories no longer have scores. Bump on every rule change.
 # History: scoring-2026-11-28 (statuses, rulebook, caps), scoring-2026-11-29 (review below 0.95, missing transition 0.5,
 # area = average of the neighbour rate and the far-apart rate), scoring-2026-11-29.2 (area = points / checks),
 # scoring-2026-11-29.3 (missing link = whole pair rated below 0.5, costs 0.5 in Context, Operational and Logical only),
@@ -243,6 +243,8 @@ SCORING_VERSION = "scoring-2026-12-13.2"   # long sections are read whole; the s
 # the model's rating, so every check earns 1.0, 0.5, 0.25 or 0.0; rating_credit),
 # scoring-2026-12-02.5 (no advice, and no linking sentence, under a part headed as a description, table, diagram, figure, chart, matrix or
 # screenshot, or on a "Description:" entry; under_supporting_part),
+# scoring-2026-12-15 (adviser decision: no score per category; one Overall Score = 100 minus the points of every distinct confirmed problem,
+# a pairing charged once at its worst grade; every pairing is listed in a ledger with the category that validates it),
 # scoring-2026-12-09 (owner decision 2026-12-09: ONLY cross-section pairs are compared; two sections that merely follow each other are not
 # rated, reviewed, scored or recommended on. Every category is the points of its cross-section checks over their number; the flow part,
 # the loose-link and subject-not-checked rules and the linking sentences are gone. Scores change on purpose).

@@ -1,0 +1,112 @@
+"""One Overall Score from the evaluated pairings (scoring-2026-12-15): the four categories label pairings and have no score."""
+from services import overall_score, pairing_framework
+
+ROLES = {"section_a": "abstract", "section_b": "conclusion"}
+
+
+def pair(order, rules=None, severity=None, rated=True, **extra):
+    """rules: {category name: (rule, severity, points)}."""
+    checks = {name: {"status": "evaluated", "rule": rule, "severity": grade, "counted": bool(points),
+                     "category_points_lost": points} for name, (rule, grade, points) in (rules or {}).items()}
+    return {"order": order, "section_a": f"A{order}", "section_b": f"B{order}", "roles": ROLES,
+            "scores": {"overall_coherence": 0.5 if rated else None}, "severity": severity, "score_trace": {"checks": checks},
+            "explanation": {"highlighted_inconsistencies": [{"section": f"A{order}", "quote": "the quoted sentence"}]}, **extra}
+
+
+def test_a_pairing_found_under_two_categories_is_charged_once_at_its_worst_grade():
+    both = pair(1, {"logical_support": ("contradiction", "Moderate", 5.0), "context_alignment": ("contradiction", "Critical", 15.0)})
+    assert overall_score.points_lost([both]) == 15.0
+    row = overall_score.ledger([both])[0]
+    assert (row["result"], row["severity"], row["points"], row["charged"]) == ("problem", "Critical", 15.0, "Context")
+    assert set(row["categories"]) >= {"Context", "Logical"}   # still listed under both: the categories only label it
+
+
+def test_only_a_confirmed_problem_costs_points():
+    flow = [pair(1, {"context_alignment": ("pass_reviewed", None, 0)}),                     # aligned
+            pair(2, {"context_alignment": ("same_issue", None, 0)}),                         # already charged elsewhere
+            pair(3, {"context_alignment": ("not_selected", None, 0)}),                       # left out by the review limit
+            pair(4, rated=False),                                                            # could not be rated
+            pair(5, {"context_alignment": ("not_applicable_for_pair", None, 0)}),            # not on any list
+            pair(6, {"logical_support": ("contradiction", "Minor", 1.0)})]             # a real problem
+    rows = {r["order"]: r["result"] for r in overall_score.ledger(flow)}
+    assert rows == {1: "aligned", 2: "duplicate", 3: "not_selected", 4: "not_evaluated", 5: "outside_lists", 6: "problem"}
+    assert overall_score.points_lost(flow) == 1.0
+
+
+def test_more_aligned_pairings_never_lower_the_score():
+    problem = pair(1, {"context_alignment": ("contradiction", "Moderate", 5.0)})
+    aligned = [pair(n, {"context_alignment": ("pass_reviewed", None, 0)}) for n in range(2, 30)]
+    assert overall_score.points_lost([problem]) == overall_score.points_lost([problem, *aligned]) == 5.0
+
+
+def test_coverage_says_what_was_not_evaluated_and_never_hides_it_as_a_problem():
+    flow = [pair(1, {"context_alignment": ("pass_reviewed", None, 0)}), pair(2, rated=False),
+            pair(3, {"context_alignment": ("not_selected", None, 0)})]
+    cov = overall_score.summary(flow)["coverage"]
+    assert (cov["state"], cov["evaluated"], cov["eligible"], cov["not_evaluated"], cov["not_selected"], cov["problems"]) == ("incomplete", 1, 3, 1, 1, 0)
+    assert any("no score" in note for note in cov["notes"])
+    assert overall_score.summary([])["coverage"]["state"] == "none"
+
+
+def test_every_row_says_why_it_is_valid_and_design_choices_are_not_called_sourced():
+    row = overall_score.ledger([pair(1, {"logical_support": ("pass_reviewed", None, 0)})])[0]
+    assert row["basis"]["kind"] in ("literature", "design-decision")
+    assert pairing_framework.basis_for("numeric_consistency", "methodology", "conclusion")["kind"] == "design-decision"   # a repeated figure: no source
+    assert pairing_framework.basis_for("claim_support", "results", "conclusion")["strength"] == "direct"
+    report = pairing_framework.framework_report()
+    assert report["scored"] is False and "design choices" in report["validation"] and set(report["categories"]) == {"Context", "Operational", "Logical", "Evidence"}
+
+
+def test_a_listed_design_rule_pairing_counts_and_is_labelled_as_one():
+    # results vs recommendations is on a list but its only named source (Gottardi et al.) could not be verified: a Resync design rule that counts
+    design = {**pair(1, {"logical_support": ("contradiction", "Critical", 15.0)}), "roles": {"section_a": "results", "section_b": "recommendations"}}
+    assert overall_score._published(design) == set() and overall_score._on_a_list(design)
+    row = overall_score.ledger([design])[0]
+    assert (row["result"], row["points"], row["basis"]["kind"]) == ("problem", 15.0, "design-decision")
+    assert overall_score.points_lost([design]) == 15.0
+
+
+def test_a_pair_on_no_list_is_never_scored_but_its_confirmed_finding_is_shown():
+    unlisted = {**pair(1, {"logical_support": ("contradiction", "Critical", 15.0)}), "roles": {"section_a": "introduction", "section_b": "methodology"}}
+    row = overall_score.ledger([unlisted])[0]
+    assert (row["result"], row["points"]) == ("held", 0.0) and row["evidence"]
+    assert overall_score.points_lost([unlisted]) == 0.0
+    assert any("no list" in note for note in overall_score.coverage([row])["notes"])
+
+
+def test_the_category_a_finding_is_labelled_with_does_not_decide_whether_the_pair_counts():
+    # methodology vs conclusion is backed under Logical; a finding the AI labelled Evidence still counts, once
+    labelled = {**pair(1, {"evidence_consistency": ("contradiction", "Critical", 15.0)}), "roles": {"section_a": "methodology", "section_b": "conclusion"}}
+    assert overall_score.points_lost([labelled]) == 15.0
+    assert overall_score.ledger([labelled])[0]["basis"]["kind"] == "literature"
+
+
+def test_a_source_that_could_not_be_verified_never_makes_a_pairing_count():
+    assert pairing_framework.basis_for("claim_support", "discussion", "recommendations")["kind"] == "design-decision"   # Pangket et al. (2023): not found
+    assert "could not be verified" in pairing_framework.basis_for("claim_support", "discussion", "recommendations")["note"]
+    direct = pairing_framework.basis_for("claim_support", "results", "conclusion")
+    assert direct["kind"] == "literature" and any("10.1" in ref or "jbi.global" in ref for ref in direct["sources"])
+
+
+def test_two_problems_quoting_the_same_sentence_are_one_inconsistency_charged_once():
+    def with_quote(order, grade, points, quote):
+        item = pair(order, {"logical_support": ("contradiction", grade, points)})
+        item["explanation"] = {"highlighted_inconsistencies": [{"section": "conclusion", "quote": quote}]}
+        return item
+    flow = [with_quote(1, "Moderate", 5.0, "The app raised scores in every subject."), with_quote(2, "Critical", 15.0, "the app raised scores in every subject"),
+            with_quote(3, "Minor", 1.0, "A different sentence.")]
+    results = [row["result"] for row in overall_score.ledger(flow)]
+    assert results == ["duplicate", "problem", "problem"]       # the Critical one is charged, the Moderate one is the same sentence
+    assert overall_score.points_lost(flow) == 16.0
+
+
+def test_every_kept_recommendation_says_what_it_did_to_the_score_and_a_repeat_is_dropped():
+    problem = pair(1, {"logical_support": ("contradiction", "Critical", 15.0)})
+    repeat = pair(2, {"logical_support": ("contradiction", "Moderate", 5.0)})
+    repeat["explanation"] = problem["explanation"] = {"highlighted_inconsistencies": [{"section": "conclusion", "quote": "Same sentence."}]}
+    problem["explanation"] = dict(problem["explanation"])
+    rows = overall_score.ledger([problem, repeat])
+    recs = [{"pair_order": 1, "kind": "edit"}, {"pair_order": 2, "kind": "edit"}, {"pair_order": 2, "kind": "add"}]
+    kept = overall_score.tie_recommendations(recs, rows)
+    assert [(r["pair_order"], r["kind"]) for r in kept] == [(1, "edit"), (2, "add")]
+    assert kept[0]["score_effect"] == "Critical: -15 points." and kept[1]["score_effect"] == "Writing tip: no points."

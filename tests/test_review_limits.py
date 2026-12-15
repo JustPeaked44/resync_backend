@@ -138,7 +138,7 @@ def test_an_area_scores_only_from_its_own_pairings(monkeypatch):
     from services import coverage
     monkeypatch.setenv("SCORING_PROFILES", "applicability_v1,proof_v1")
     pair = {"order": 1, "section_a": "findings", "section_b": "conclusion", "severity": "None",
-            "roles": {"section_a": "results", "section_b": "conclusion"}, "scores": {"overall_coherence": 0.5},
+            "roles": {"section_a": "abstract", "section_b": "conclusion"}, "scores": {"overall_coherence": 0.5},
             "score_trace": {"checks": {name: {"rule": "pass_reviewed", "credit": 1.0, "counted": True} for name in coverage.NAMES.values()}}}
 
     def run(agreement_part):
@@ -158,7 +158,7 @@ def test_evaluated_pairings_give_a_score_even_with_no_quoted_agreement(monkeypat
     from services import coverage
     monkeypatch.setenv("SCORING_PROFILES", "applicability_v1,proof_v1")
     pair = {"order": 1, "section_a": "findings", "section_b": "conclusion", "severity": "None",
-            "roles": {"section_a": "results", "section_b": "conclusion"}, "scores": {"overall_coherence": 0.5},
+            "roles": {"section_a": "abstract", "section_b": "conclusion"}, "scores": {"overall_coherence": 0.5},
             "score_trace": {"checks": {name: {"rule": "pass_reviewed", "credit": 1.0, "counted": True} for name in coverage.NAMES.values()}}}
     breakdown = {name: {"score": 100, "items": 1, "deductions": []} for name in coverage.NAMES.values()}
     areas = {part: {"status": "ran", "comparisons": []} for part in coverage.NAMES}
@@ -229,21 +229,32 @@ def test_an_area_that_did_not_finish_leaves_no_overall_score(monkeypatch):
     from services import coverage
     monkeypatch.setenv("SCORING_PROFILES", "applicability_v1,proof_v1")
     pair = {"order": 1, "section_a": "findings", "section_b": "conclusion", "severity": None,
-            "roles": {"section_a": "results", "section_b": "conclusion"}, "scores": {"overall_coherence": 0.5}}
+            "roles": {"section_a": "abstract", "section_b": "conclusion"}, "scores": {"overall_coherence": 0.5}}
     breakdown = {name: {"score": 100, "items": 0, "deductions": []} for name in coverage.NAMES.values()}
     out, overall = coverage._finalize_verified(breakdown, [pair], {"area_review": {}})
     assert overall is None and all(entry["score"] == "N/A" for entry in out.values())
 
 
 
-def test_the_overall_loses_every_point_found(monkeypatch):
+def _charged(order, **checks):
+    """A pair whose checks already ran: {category: (grade, points)} are quoted problems."""
+    trace = {name: {"status": "evaluated", "rule": "contradiction", "severity": grade, "counted": True, "category_points_lost": points}
+             for name, (grade, points) in checks.items()}
+    return {"order": order, "section_a": f"a{order}", "section_b": f"b{order}", "roles": {"section_a": "abstract", "section_b": "conclusion"},
+            "scores": {"overall_coherence": 0.5}, "severity": "Critical", "score_trace": {"checks": trace}}
+
+
+def test_the_overall_loses_every_point_found_once_per_pairing(monkeypatch):
     from services import coverage
     monkeypatch.setenv("SCORING_PROFILES", "applicability_v1,proof_v1,penalty_v1")
     breakdown = {name: {"score": 100, "items": 0, "deductions": []} for name in coverage.NAMES.values()}
     for name, points in zip(list(breakdown)[:2], (15.0, 5.0)):
         breakdown[name].update(score=100 - points, deductions=[{"points": points, "severity": "x"}])
     area = {part: {"status": "completed", "comparisons": []} for part in coverage.NAMES}
-    out, overall = coverage._finalize_verified(breakdown, [], {"area_review": area})
+    # pair 1 is found under two categories (Critical and Moderate): charged once, at its worst grade. Pair 2 is a Moderate problem.
+    flow = [_charged(1, context_alignment=("Critical", 15.0), logical_support=("Moderate", 5.0)),
+            _charged(2, logical_support=("Moderate", 5.0))]
+    out, overall = coverage._finalize_verified(breakdown, flow, {"area_review": area})
     assert overall == 80.0
 
 
