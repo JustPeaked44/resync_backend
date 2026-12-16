@@ -14,7 +14,9 @@ def test_progress_follows_the_steps_and_the_ai_requests_and_never_goes_back(monk
     sent["n"] = 0                                             # the scan's request counts are forgotten once logged
     assert scan_progress.percent("s1") == 62                 # ...but the bar never goes back
     sent["n"] = 50
-    assert scan_progress.percent("s1") == 90                 # more requests than expected: the AI part is full, scoring comes next
+    assert 85 < scan_progress.percent("s1") <= 90          # more requests than expected: the AI part is nearly full but still edging forward
+    sent["n"] = 80
+    assert scan_progress.percent("s1") > 85
     scan_progress.mark("s1", "saving")
     assert scan_progress.percent("s1") == 97
     scan_progress.clear("s1")

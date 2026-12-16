@@ -136,6 +136,13 @@ ROLE_MAPPING: dict = {
     "final remarks":                     "conclusion",
     "closing remarks":                   "conclusion",
 
+    # parts of the paper that many theses give a heading of their own (owner request 2026-12-16: every section is read and compared)
+    "conceptual framework":              "literature",
+    "theoretical framework":             "literature",
+    "theoretical background":            "literature",
+    "ethical consideration":             "ethics",
+    "ethical considerations":            "ethics",
+
     # references
     "references":                        "references",
     "bibliography":                      "references",

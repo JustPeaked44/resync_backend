@@ -42,7 +42,8 @@ def percent(scan_id):
     value = entry["percent"]
     if entry["stage"] == "ai":
         sent = gemini.scan_requests(scan_id)
-        share = min(1.0, sent / max(1, entry["expected"] or 1))
+        expected = max(1, entry["expected"] or 1)
+        share = min(1.0, sent / max(expected, sent + 3))   # more requests than guessed: the bar keeps edging forward and never sits at the cap
         value = max(value, round(AI_START + (AI_END - AI_START) * share))
         entry["percent"] = value
     return min(value, 99)

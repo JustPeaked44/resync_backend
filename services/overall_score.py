@@ -130,6 +130,7 @@ def ledger(flow, review_status=None) -> List[Dict[str, Any]]:
             "relationship": pairing_framework.CATEGORIES[pairing_framework.LABEL_OF_KEY[key]]["principle"] if key else "",
             "basis": basis, "result": verdict["result"], "severity": verdict["severity"], "points": verdict["points"],
             "counts": verdict["result"] == "problem",
+            "reviewed": (pair.get("explanation") or {}).get("severity") is not None,   # the AI answered for this pairing
             "evidence": _evidence(pair) if verdict["result"] in ("problem", "duplicate", "held") else [],
             **({"within": pair["within_section"]} if pair.get("within_section") else {})})
     for item in (review_status or {}).get("to_check") or []:   # held back: listed for the author, no points
@@ -204,7 +205,8 @@ def tie_recommendations(recommendations, rows):
 def summary(flow, review_status=None) -> Dict[str, Any]:
     """What the report's `scoring` block carries beside the older fields."""
     rows = ledger(flow, review_status)
-    return {"model": MODEL, "ledger": rows, "coverage": coverage(rows, review_status),
+    critical = sum(r["result"] == "problem" and r.get("severity") == "Critical" for r in rows)
+    return {"model": MODEL, "ledger": rows, "coverage": dict(coverage(rows, review_status), critical_issues=critical),
             "formula": ("One Overall Score. It starts at 100 and loses the points of every distinct confirmed problem found in a "
                         "listed pairing (Critical 15, Moderate 5, Minor 1). A pairing is charged once, at its worst grade. Aligned, "
                         "duplicate, held, unreviewed and unscored pairings never count as problems. The four categories explain why a "

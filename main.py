@@ -107,11 +107,25 @@ async def application_lifespan(app):
         await asyncio.sleep(INTERRUPTED_GRACE_SECONDS)
         await _sweep_interrupted()
     sweep = asyncio.create_task(sweep_later())
+
+    async def warm_model():
+        """Loads the similarity model and the AI-text model once at start-up, in the background, so the first scan does not wait about a minute for it.
+        The same model and weights are loaded either way, so scores are unchanged. Skipped under tests and with PRELOAD_MODEL=0."""
+        if os.getenv("PRELOAD_MODEL", "1") == "0" or "PYTEST_CURRENT_TEST" in os.environ:
+            return
+        try:
+            from services import v7_logic
+            from services.embedding import get_ai_text_embedder   # the AI-text indicator's model: also slow to load on first use
+            loop = asyncio.get_running_loop()
+            await asyncio.gather(loop.run_in_executor(None, v7_logic.get_model), loop.run_in_executor(None, get_ai_text_embedder))
+        except Exception as problem:   # a missing file is reported by the first scan as before
+            logging.getLogger("resync.startup").warning("The similarity model was not preloaded (%s)", type(problem).__name__)
+    warmup = asyncio.create_task(warm_model())
     try:
         yield
     finally:
         sweep.cancel()
-        await asyncio.gather(sweep, return_exceptions=True)
+        await asyncio.gather(sweep, warmup, return_exceptions=True)
         executor.shutdown(wait=True)
         if set_here:
             os.environ.pop("SCORING_PROFILES", None)

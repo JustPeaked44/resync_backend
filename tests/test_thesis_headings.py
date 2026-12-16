@@ -22,3 +22,13 @@ def test_text_under_definition_of_terms_is_not_credited_to_scope_and_limitations
     sections = {name.lower(): text for name, text in parsed["parsed_sections"].items()}
     assert "definition of terms" in sections and sections["definition of terms"].strip()
     assert "definition of terms" not in sections["scope and limitations of the study"].lower()
+
+
+def test_conceptual_framework_and_ethical_consideration_are_sections_of_their_own():
+    parsed, order = parse(["Introduction", "Conceptual Framework", "Research Design and Methodology", "Ethical Consideration", "Results and Discussion"])
+    names = [name.lower() for name in order]
+    for expected in ("conceptual framework", "ethical consideration"):
+        assert expected in names, expected
+    roles = parsed.get("section_roles", {})
+    assert {roles.get(n) for n in order if n.lower() == "conceptual framework"} == {"literature"}
+    assert {roles.get(n) for n in order if n.lower() == "ethical consideration"} == {"ethics"}

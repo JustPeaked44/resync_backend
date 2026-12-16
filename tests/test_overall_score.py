@@ -110,3 +110,11 @@ def test_every_kept_recommendation_says_what_it_did_to_the_score_and_a_repeat_is
     kept = overall_score.tie_recommendations(recs, rows)
     assert [(r["pair_order"], r["kind"]) for r in kept] == [(1, "edit"), (2, "add")]
     assert kept[0]["score_effect"] == "Critical: -15 points." and kept[1]["score_effect"] == "Writing tip: no points."
+
+
+def test_a_critical_issue_is_counted_beside_the_score_and_the_grades_say_what_they_rest_on():
+    flow = [pair(1, {"logical_support": ("contradiction", "Critical", 15.0)}), pair(2, {"logical_support": ("contradiction", "Minor", 1.0)})]
+    flow[1]["roles"] = {"section_a": "abstract", "section_b": "results"}
+    assert overall_score.summary(flow)["coverage"]["critical_issues"] == 1
+    basis = overall_score.summary(flow)["framework"]["severity_basis"]
+    assert "NO published study gives point weights" in basis["points"] and "design choice" in basis["grades"]

@@ -22,6 +22,7 @@ BUSY_MESSAGE = "The AI is busy right now, so your scan may take a little longer 
 QUOTA_RECHECK_SECONDS = 600
 TRANSPORT_ATTEMPTS = 3  # a dropped connection or timeout is retried this many times in all
 SERVER_ATTEMPTS = 4   # a 500, 502, 503 or 504 is tried this many times in all (design choice)
+SERVER_ERRORS = (500, 502, 503, 504)
 SERVER_BACKOFF = 2.0   # seconds before the first retry of a server error, doubled each time (design choice)
 
 
@@ -192,11 +193,18 @@ class CallLimiter:
         self.over_budget = set()  # scan ids whose remaining calls cannot fit in one window
         self.retrying_429 = set()
         self.rate_limited = set()
+        self.last_stamp = None   # (key id, time) of the slot the latest acquire took; read right after the await, with no pause in between
 
     def _prune(self, now):
         for window in self.sent.values():
             while window and now - window[0] >= RATE_WINDOW_SECONDS:
                 window.popleft()
+
+    def refund(self, stamp):
+        """Gives back a slot whose request the server turned away with a 5xx: it did no work, so it must not delay the next request."""
+        window = self.sent.get(stamp[0]) if stamp else None
+        if window and stamp[1] in window:
+            window.remove(stamp[1])
 
     def seconds_until_slot(self, key=None):
         now = self.clock()
@@ -234,7 +242,9 @@ class CallLimiter:
                 key = min(keys, key=self.seconds_until_slot)
                 wait = self.seconds_until_slot(key)
                 if not wait:
-                    self.sent.setdefault(_key_id(key), collections.deque()).append(self.clock())
+                    stamp = self.clock()
+                    self.sent.setdefault(_key_id(key), collections.deque()).append(stamp)
+                    self.last_stamp = (_key_id(key), stamp)
                     return spent, key
                 if spent + wait > RETRY_CAP_SECONDS:
                     return None
@@ -344,6 +354,7 @@ async def post_gemini_with_retry(payload):
             if slot is None:
                 break
             spent, key = slot
+            stamp = LIMITER.last_stamp
             if request_purpose.get() == "whole-paper" and budget_left() <= 0:   # the optional check stops; the scan itself goes on
                 raise GeminiBudgetReached()
             _requests[scan_context.get()][request_purpose.get()] += 1
@@ -372,6 +383,8 @@ async def post_gemini_with_retry(payload):
                 retry_key = key
                 LIMITER.rate_limited.add(scan_id)
                 LIMITER.retrying_429.add(scan_id)
+            if response.status_code in SERVER_ERRORS and os.getenv("GEMINI_COUNT_SERVER_ERRORS", "") != "1":
+                LIMITER.refund(stamp)   # a busy server did no work: the slot is free again (set GEMINI_COUNT_SERVER_ERRORS=1 for the old way)
             if not _is_retryable(response):
                 return response
             logging.getLogger("resync.gemini").warning("Gemini returned %s", response.status_code)

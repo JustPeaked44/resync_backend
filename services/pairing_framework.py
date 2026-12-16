@@ -104,9 +104,24 @@ def basis_for(part_key: str, role_a, role_b) -> Dict[str, Any]:
                     + f"Resync's own rule ({DESIGN})."}
 
 
+# What the published literature does and does not say about grades and points (checked 2026-12-16). Nothing here is a measured accuracy.
+SEVERITY_BASIS = {
+    "what_is_a_problem": ("Two statements about the same study that conflict, or data in one part that appears nowhere in the other. "
+                          "Source: Pitkin et al. (1999), doi:10.1001/jama.281.12.1110; Kamel & El-Sobky (2023), doi:10.1186/s41073-023-00135-3."),
+    "grades": ("Grading an inconsistency as major or minor is used in this field (Li et al. 2017, doi:10.1186/s12874-017-0459-5 reports that some "
+               "studies separate major from minor), but that review found no single agreed scale. Resync's three grades "
+               "(Critical, Moderate, Minor) are therefore a design choice, defined in services/v7_scan.SEVERITY_RULEBOOK."),
+    "points": ("Critical 15, Moderate 5, Minor 1: NO published study gives point weights. These are a design choice, UNTUNED, pending "
+               "expert validation. Absolute points, so a paper with more compared pairings is not scored more gently."),
+    "strictness": ("A pairing is charged once at its worst grade; a sentence is charged once; a score is withheld when a listed pairing "
+                   "could not be evaluated; a paper with any Critical issue is marked as such beside the score, whatever the number."),
+}
+
+
 def framework_report() -> Dict[str, Any]:
     """What a report carries so each category's role can be read without the source code."""
     return {"version": "pairing-framework-2026-12-15", "scored": False,
             "note": "The four categories explain why pairings are compared. They are not scored and are not averaged.",
+            "severity_basis": SEVERITY_BASIS,
             "validation": "Not validated against expert judgement. Rules without a source are design choices pending expert validation.",
             "categories": {label: {k: v for k, v in entry.items() if k != "key"} for label, entry in CATEGORIES.items()}}
