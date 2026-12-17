@@ -152,6 +152,10 @@ def apply(flow, sections, roles) -> Dict[str, List[Dict[str, Any]]]:
                 found, why_not = None, NOT_LISTED
             (shown if found else held).append((item, found or why_not, part))
         counted = _once(shown, pair.get("failed_dimension"))
+        # a conflict quoted, word for word, from each of the two sections: what a cross-check needs before it may cost points
+        both = next((found["quotes"] for _, found, _ in counted if {q["section"] for q in found["quotes"]} == set(names)), None)
+        if both:
+            pair["two_sided"] = [{"section": q["section"], "quote": q["quote"]} for q in both]
         kept = {}
         for part, grade in charges.items():
             mine = [entry for entry in counted if entry[2] == part]   # an area is charged only for a finding of its own

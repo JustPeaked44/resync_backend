@@ -66,12 +66,41 @@ def test_a_listed_design_rule_pairing_counts_and_is_labelled_as_one():
     assert overall_score.points_lost([design]) == 15.0
 
 
-def test_a_pair_on_no_list_is_never_scored_but_its_confirmed_finding_is_shown():
+def test_a_cross_check_with_only_one_side_quoted_costs_nothing():
     unlisted = {**pair(1, {"logical_support": ("contradiction", "Critical", 15.0)}), "roles": {"section_a": "introduction", "section_b": "methodology"}}
     row = overall_score.ledger([unlisted])[0]
     assert (row["result"], row["points"]) == ("held", 0.0) and row["evidence"]
     assert overall_score.points_lost([unlisted]) == 0.0
-    assert any("no list" in note for note in overall_score.coverage([row])["notes"])
+    assert row["cross_check"] and any("one section only" in note for note in overall_score.coverage([row])["notes"])
+
+
+def cross_check(order, **extra):
+    return {**pair(order, {"logical_support": ("contradiction", "Critical", 15.0)}),
+            "roles": {"section_a": "introduction", "section_b": "methodology"}, **extra}
+
+
+def two_sides(order, first="the quoted sentence"):
+    return [{"section": f"A{order}", "quote": first}, {"section": f"B{order}", "quote": "the other sentence"}]
+
+
+def test_a_cross_check_quoted_from_both_sections_costs_its_severity_points():
+    found = cross_check(1, two_sided=two_sides(1))
+    row = overall_score.ledger([found])[0]
+    assert (row["result"], row["points"], row["cross_check"]) == ("problem", 15.0, True)
+    assert {e["section"] for e in row["evidence"]} == {"A1", "B1"} and overall_score.points_lost([found]) == 15.0
+
+
+def test_a_cross_check_repeating_a_validated_pairing_is_charged_once_to_the_pairing():
+    listed = pair(2, {"logical_support": ("contradiction", "Critical", 15.0)})
+    rows = overall_score.ledger([cross_check(1, two_sided=two_sides(1)), listed])
+    assert [r["result"] for r in rows] == ["duplicate", "problem"]
+
+
+def test_a_cross_check_with_no_conflict_costs_nothing_and_is_still_complete():
+    clean = {**pair(1, {"logical_support": ("pass_reviewed", None, 0)}), "roles": {"section_a": "introduction", "section_b": "methodology"}}
+    listed = pair(2, {"context_alignment": ("pass_reviewed", None, 0)})
+    rows = overall_score.ledger([clean, listed])
+    assert overall_score.points_lost([clean, listed]) == 0.0 and overall_score.coverage(rows)["state"] == "complete"
 
 
 def test_the_category_a_finding_is_labelled_with_does_not_decide_whether_the_pair_counts():
@@ -118,3 +147,13 @@ def test_a_critical_issue_is_counted_beside_the_score_and_the_grades_say_what_th
     assert overall_score.summary(flow)["coverage"]["critical_issues"] == 1
     basis = overall_score.summary(flow)["framework"]["severity_basis"]
     assert "NO published study gives point weights" in basis["points"] and "design choice" in basis["grades"]
+
+
+def test_pairs_on_no_list_share_bigger_requests_so_a_scan_asks_less(monkeypatch):
+    from services import overall_score, v7_scan
+    monkeypatch.setattr(overall_score, "_on_a_list", lambda pair: pair["listed"])
+    pairs = [{"order": i, "listed": i < 8, "scores": {"overall_coherence": 0.9}, "index_a": 0, "index_b": 1} for i in range(28)]
+    monkeypatch.setattr(v7_scan, "pair_importance", lambda pair: 0)
+    batches = v7_scan.request_batches(pairs, 4)
+    assert sorted(p["order"] for _, group in batches for p in group) == list(range(28))   # every pair is still reviewed
+    assert [len(group) for _, group in batches] == [4, 4, 10, 10]   # listed first, four at a time; the rest ten at a time

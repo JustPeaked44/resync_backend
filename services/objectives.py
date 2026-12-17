@@ -36,8 +36,23 @@ _ROLE_ORDER = {"objectives": 0, "introduction": 1, "body": 2, "literature": 3, "
 MIN_WORDS = 8   # shorter "sentences" are headings or fragments, never the objective
 
 
+def _lines(text: str) -> List[str]:
+    """The text's lines, with a sentence that a converted file broke over several lines put back together."""
+    lines: List[str] = []
+    for line in (part.strip() for part in (text or "").split("\n")):
+        if not line:
+            continue
+        previous = lines[-1] if lines else ""
+        wrapped = previous and previous[-1] not in ".!?:" and (line[0].islower() or previous.endswith("-") or len(previous) >= 60)
+        if wrapped:
+            lines[-1] = previous + ("" if previous.endswith("-") else " ") + line
+        else:
+            lines.append(line)
+    return lines
+
+
 def _sentences(text: str) -> List[str]:
-    return [part.strip() for line in (text or "").split("\n") for part in _SENTENCE_RE.split(line) if part.strip()]
+    return [part.strip() for line in _lines(text) for part in _SENTENCE_RE.split(line) if part.strip()]
 
 
 def _strength(sentence: str) -> int:

@@ -217,8 +217,14 @@ BACKING = {part: {frozenset((a, b)): (grade, source) for a, b, grade, source in 
 
 
 def basis(part: str, role_a: Optional[str], role_b: Optional[str]) -> Optional[str]:
-    """In words, what backs comparing these two sections for this part; None when the pairing is not listed."""
+    """In words, what backs comparing these two sections for this part; None when the pairing is not listed. Only a source that was
+    checked (pairing_framework.VERIFIED) is ever named."""
+    from services import pairing_framework
     grade, source = BACKING.get(part, {}).get(frozenset((role_a, role_b)), (None, None))
+    if grade in ("A", "B"):
+        source = "; ".join(name.strip() for name in source.split(";") if pairing_framework.verified_sources(name))
+        if not source:
+            return "Resync's own rule (the source first named for it could not be verified), awaiting expert review."
     if grade is None:
         return None
     if grade == "C":

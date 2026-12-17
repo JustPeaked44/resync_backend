@@ -209,7 +209,7 @@ def whole_percent(value):
     exact = round(value, 6)   # 94.99999999 is float noise
     whole = float(math.floor(exact + 0.5))
     return min(whole, PERFECT_SHOWN_BELOW) if whole >= 100 and exact < 100 else whole
-SCORING_VERSION = "scoring-2026-12-15"   # one Overall Score from the evaluated pairings; the four categories no longer have scores. Bump on every rule change.
+SCORING_VERSION = "scoring-2026-12-17"   # one Overall Score from the evaluated pairings; the four categories no longer have scores. Bump on every rule change.
 # History: scoring-2026-11-28 (statuses, rulebook, caps), scoring-2026-11-29 (review below 0.95, missing transition 0.5,
 # area = average of the neighbour rate and the far-apart rate), scoring-2026-11-29.2 (area = points / checks),
 # scoring-2026-11-29.3 (missing link = whole pair rated below 0.5, costs 0.5 in Context, Operational and Logical only),
@@ -769,6 +769,29 @@ def senseless_recommendation(item):
     return bool(_ASKS_FOR_EXTRA.search(item.get("issue") or "")) and not sentence
 
 
+def removes_shared_wording(item, other_text):
+    """True when the advice only DELETES words and the other section of the pair states those same words ("the Framework says
+    Cebu-based, remove it" when the Introduction says Cebu-based too). Following it would take away something both sections say, so
+    it cannot make them agree. Only a named or hyphenated term counts, and every longer word removed must be in the other section."""
+    def words(text):
+        return re.findall(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*", text or "")
+    before = words(item.get("original_sentence"))
+    after = [word.lower() for word in words(item.get("recommended_revision"))]
+    if not after or len(after) >= len(before) or not other_text:
+        return False
+    removed, at = [], 0
+    for index, word in enumerate(before):
+        if at < len(after) and word.lower() == after[at]:
+            at += 1
+        else:
+            removed.append((index, word))
+    if at != len(after):   # something was reworded or added, not only deleted
+        return False
+    named = [word for index, word in removed if "-" in word or (index and word[0].isupper())]
+    other = {word.lower() for word in words(other_text)}
+    return bool(named) and all(word.lower() in other for _, word in removed if len(word) > 3)
+
+
 # Parts of a paper that carry no argument to check against the rest: front matter, lists and back matter.
 _NON_ARGUMENT = re.compile(r"(?i)^(?:chapter\s+\w+\s*[:.\-]?\s*)?(?:acknowledg\w*|dedication|approval sheet|certificat\w*(?:\s+.*)?|declaration|table of contents|contents|"
                            r"list of\s+.+|appendix\b.*|appendices|curriculum vitae|glossary|abbreviations?|team composition|title page|preface|biograph\w+)\s*$")
@@ -842,6 +865,11 @@ def clean_analysis_text(sections):
     return cleaned
 
 
+HEADING_ONLY = "Heading only: it has no text of its own, and the parts under it are scanned."
+CHAPTER = "Chapter heading"
+NO_HOST = "No part of the paper was long enough to read it with."
+
+
 def comparable_sections_report(parsed_sections, section_order, section_roles):
     """(sections compared, sections left out with the reason for each). See comparable_sections."""
     kept, excluded = [], []
@@ -852,24 +880,38 @@ def comparable_sections_report(parsed_sections, section_order, section_roles):
             excluded.append({"name": section["name"], "reason": "Front or back matter (for example acknowledgements, contents, lists or appendices), which makes no argument to compare."})
         else:
             kept.append(section)
-    compared = []
-    for section in clean_analysis_text(kept):
-        words = len(section["text"].split())
-        main = section_roles.get(section["name"]) in MAIN_PART_ROLES
-        if words < MIN_PART_WORDS or (not main and words < MIN_OTHER_PART_WORDS):
-            limit = MIN_PART_WORDS if main else MIN_OTHER_PART_WORDS
-            excluded.append({"name": section["name"], "reason": f"Fewer than {limit} words of body text after page numbers, table rows and "
-                                                                "repeated headers were removed: a table label or a short statement, not a part "
-                                                                "of the argument to compare."})
-        elif not is_prose(section["text"]):
-            excluded.append({"name": section["name"], "reason": "Mostly table rows or diagram labels, which are not sentences that can be compared."})
-        elif compared and continues_previous_part(section):
-            # joined to the part it continues: its text is still read, but it is not compared as a part of its own
-            compared[-1] = {**compared[-1], "text": compared[-1]["text"] + "\n" + section["text"]}
-            excluded.append({"name": section["name"], "reason": f'Joined to "{compared[-1]["name"]}": it continues that part (a continued '
-                                                                "table or a database table description), so it is not compared on its own."})
-        else:
-            compared.append(section)
+    compared, waiting = [], []   # waiting: short parts met before any part they could join
+    cleaned = {section["name"]: section["text"] for section in clean_analysis_text(kept)}
+    for section in kept:
+        name, text = section["name"], cleaned.get(section["name"], "")
+        words = len(text.split())
+        raw = section["text"].strip()
+        if not raw:   # a heading with no text at all: nothing to read, but the parts under it are named
+            under = []
+            for later in kept[kept.index(section) + 1:] if section_roles.get(name) else []:
+                if section_roles.get(later["name"]) != section_roles.get(name):
+                    break
+                under.append(later["name"])
+            excluded.append({"name": name, "reason": f'{CHAPTER}: scanned through {", ".join(under)}.' if under else HEADING_ONLY})
+            continue
+        main = section_roles.get(name) in MAIN_PART_ROLES
+        short = words < MIN_PART_WORDS or (not main and words < MIN_OTHER_PART_WORDS) or not is_prose(text)
+        if short or (compared and continues_previous_part({**section, "text": text})):
+            # no part is left out: a short, table or continued part is read whole with the part before it (owner decision
+            # 2026-12-17), not compared on its own
+            if compared:
+                compared[-1] = {**compared[-1], "text": compared[-1]["text"] + "\n" + raw}
+                excluded.append({"name": name, "reason": f'Joined to "{compared[-1]["name"]}": its text is read as part of it.'})
+            else:
+                waiting.append((name, raw))
+            continue
+        part = {**section, "text": text}
+        for waited, early in waiting:
+            part["text"] = early + "\n" + part["text"]
+            excluded.append({"name": waited, "reason": f'Joined to "{name}": its text is read as part of it.'})
+        waiting = []
+        compared.append(part)
+    excluded += [{"name": name, "reason": NO_HOST} for name, _ in waiting]
     return compared, excluded
 
 
@@ -1101,6 +1143,15 @@ def severity_batches(pairs, size=None):
                        key=lambda p: (pair_importance(p), p["scores"]["overall_coherence"]))
         batches.extend((name, group[start:start + size]) for start in range(0, len(group), size))
     return batches
+
+
+def request_batches(pairs, size):
+    """The review requests under small batches: pairs on a category's list (the only ones that can cost points) go `size` to a
+    request, first. Pairs on no list are read but never scored, so they go BATCH_MAX to a request: fewer requests, a shorter wait."""
+    from services import overall_score
+    listed = [p for p in pairs if overall_score._on_a_list(p)]
+    unlisted = [p for p in pairs if not overall_score._on_a_list(p)]
+    return severity_batches(listed, size) + severity_batches(unlisted, BATCH_MAX)
 
 
 def band(score):
@@ -2075,7 +2126,7 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
         if valid_cached_explanation(cached, (pair["section_a"], pair["section_b"])):
             pair["explanation"] = cached
     to_review = [pair for pair in to_explain if pair["explanation"] is None]
-    batches = severity_batches(to_review, batch_size)
+    batches = request_batches(to_review, batch_size) if strict else severity_batches(to_review, batch_size)
     gemini.expect_calls(len(batches) + 1)  # one call per severity group plus the summary, so scan polls can say when the AI is busy
     try:
         await asyncio.gather(*(review_batch(group) for _, group in batches), return_exceptions=True)  # one bad batch never cancels the rest
@@ -2445,8 +2496,13 @@ def flatten_explanations(flow, sections=None):
             # no advice under a description, a table, a diagram or a figure, or on a "Description:" entry (scoring-2026-12-02.5)
             return under_supporting_part(item.get("section")) or bool(_DESCRIPTION_LABEL.match(item.get("original_sentence") or ""))
 
+        def contradicts_the_other_side(item):
+            if not sections or item.get("source") or item.get("section") not in names:
+                return False
+            return removes_shared_wording(item, sections[(pair["index_a"], pair["index_b"])[1 - names.index(item["section"])]]["text"])
+
         advice = [item for item in offered if (item.get("source") or not senseless_recommendation(item)) and in_section(item)
-                  and not in_table_only(item) and not under_supporting(item)]
+                  and not in_table_only(item) and not under_supporting(item) and not contradicts_the_other_side(item)]
         pair["recommendations_dropped"] = len(offered) - len(advice)   # unsupported advice is left out, and the report says so
         sides = {item["section"] for item in advice}
         if len(sides) > 1:

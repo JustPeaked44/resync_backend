@@ -104,8 +104,8 @@ def test_sections_left_out_are_listed_with_why():
     assert [item["name"] for item in kept] == ["introduction"]
     why = {item["name"]: item["reason"] for item in excluded}
     assert "Front or back matter" in why["acknowledgement"] and "Reference list" in why["references"]
-    assert "table rows" in why["comparative matrix"] or "Fewer than" in why["comparative matrix"]
-    assert "Fewer than" in why["methods"]
+    assert why["comparative matrix"].startswith('Joined to "introduction"') and "A | B | C" in kept[0]["text"]   # a table is read too
+    assert why["methods"].startswith('Joined to "introduction"') and "Too short." in kept[0]["text"]   # short text is still read
 
 
 def test_why_the_ai_did_or_did_not_review_a_pair():

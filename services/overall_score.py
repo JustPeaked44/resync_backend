@@ -32,7 +32,8 @@ def _points(severity: Optional[str]) -> float:
 
 def _evidence(pair: Dict[str, Any]) -> List[Dict[str, str]]:
     seen, out = set(), []
-    for item in ((pair.get("explanation") or {}).get("highlighted_inconsistencies") or []):
+    both = [] if _on_a_list(pair) else pair.get("two_sided") or []   # a cross-check is shown with the sentence from each side
+    for item in both + ((pair.get("explanation") or {}).get("highlighted_inconsistencies") or []):
         key = (item.get("section"), item.get("quote"))
         if item.get("quote") and key not in seen:
             seen.add(key)
@@ -61,10 +62,16 @@ def _on_a_list(pair: Dict[str, Any]) -> bool:
 def _classify(pair: Dict[str, Any]) -> Dict[str, Any]:
     """result, severity, points, charged category for one pairing, from the checks the scoring already made."""
     checks = ((pair.get("score_trace") or {}).get("checks") or {})
-    if not _on_a_list(pair):   # no list asks for this comparison under any category: read, never scored
-        if any(e.get("rule") == "contradiction" and e.get("counted") and (e.get("category_points_lost") or 0) > 0 for e in checks.values()):
-            return {"result": "held", "severity": None, "points": 0.0, "charged": None}   # confirmed in the text, shown, no points
-        return {"result": "outside_lists", "severity": None, "points": 0.0, "charged": None}
+    if not _on_a_list(pair):   # a whole-manuscript cross-check: it costs points only for a conflict quoted from both sections
+        confirmed = [(n, e) for n, e in checks.items() if e.get("rule") == "contradiction" and e.get("counted")
+                     and e.get("severity") and (e.get("category_points_lost") or 0) > 0]
+        if not confirmed:
+            return {"result": "outside_lists", "severity": None, "points": 0.0, "charged": None}
+        if not pair.get("two_sided"):
+            return {"result": "held", "severity": None, "points": 0.0, "charged": None}   # one side only: noted, no points
+        name, entry = max(confirmed, key=lambda item: _points(item[1]["severity"]))
+        return {"result": "problem", "severity": entry["severity"], "points": _points(entry["severity"]),
+                "charged": CATEGORY_NAME.get(name)}
     if pair["scores"].get("overall_coherence") is None:
         return {"result": "not_evaluated", "severity": None, "points": 0.0, "charged": None}
     found = [(name, e) for name, e in checks.items() if e.get("rule") == "contradiction" and e.get("severity")]
@@ -95,7 +102,7 @@ def _verdicts(flow) -> List[Dict[str, Any]]:
     """_classify for every pairing, then one more rule: a sentence is charged once. When two problems quote the same sentence they are one
     underlying inconsistency, so only the worst-graded (then the first) is charged and the others are listed as duplicates."""
     verdicts = [_classify(pair) for pair in flow]
-    order = sorted((i for i, v in enumerate(verdicts) if v["result"] == "problem"), key=lambda i: (-verdicts[i]["points"], i))
+    order = sorted((i for i, v in enumerate(verdicts) if v["result"] == "problem"), key=lambda i: (-verdicts[i]["points"], not _on_a_list(flow[i]), i))
     charged: set = set()
     for i in order:
         quotes = {_norm(item["quote"]) for item in _evidence(flow[i])}
@@ -125,8 +132,11 @@ def ledger(flow, review_status=None) -> List[Dict[str, Any]]:
         rows.append({
             "order": pair.get("order"), "section_a": pair.get("section_a", ""), "section_b": pair.get("section_b", ""),
             "categories": categories, "charged": verdict["charged"],
-            "why": (listed.get(key, "") if key else "") if verdict["result"] != "held" else
-                   "Confirmed in the text, but these two parts are on no list of compared pairs, so it takes no points.",
+            "cross_check": not _on_a_list(pair),
+            "why": (listed.get(key, "") if key else "") if _on_a_list(pair) else
+                   "A cross-check found a conflict, quoted from both sections." if verdict["result"] in ("problem", "duplicate") else
+                   "Only one side of the suspected conflict could be quoted, so it takes no points." if verdict["result"] == "held" else
+                   "Cross-checked for contradictions.",
             "relationship": pairing_framework.CATEGORIES[pairing_framework.LABEL_OF_KEY[key]]["principle"] if key else "",
             "basis": basis, "result": verdict["result"], "severity": verdict["severity"], "points": verdict["points"],
             "counts": verdict["result"] == "problem",
@@ -134,7 +144,7 @@ def ledger(flow, review_status=None) -> List[Dict[str, Any]]:
             "evidence": _evidence(pair) if verdict["result"] in ("problem", "duplicate", "held") else [],
             **({"within": pair["within_section"]} if pair.get("within_section") else {})})
     for item in (review_status or {}).get("to_check") or []:   # held back: listed for the author, no points
-        rows.append({"order": None, "section_a": item.get("section_a", ""), "section_b": item.get("section_b", ""),
+        rows.append({"order": None, "cross_check": False, "section_a": item.get("section_a", ""), "section_b": item.get("section_b", ""),
                      "categories": [pairing_framework.LABEL_OF_KEY.get(item.get("part"), "")], "charged": None,
                      "why": item.get("reason", ""), "relationship": "", "basis": {"kind": "design-decision", "strength": None, "sources": [],
                      "note": "A suspected problem the second reading did not confirm."}, "result": "held", "severity": None,
@@ -161,18 +171,18 @@ def coverage(rows, review_status=None) -> Dict[str, Any]:
                      "they are not counted as problems.")
     unsourced = sum(r["result"] == "held" and r.get("order") is not None for r in rows)
     if unsourced:   # confirmed in the text, but no verified source asks for this comparison: the author is told, the score is not changed
-        notes.append(f"{unsourced} confirmed {'finding' if unsourced == 1 else 'findings'} took no points because no list asks for that comparison. "
-                     "Read the recommendations: they are real, but unscored.")
+        notes.append(f"{unsourced} suspected {'conflict' if unsourced == 1 else 'conflicts'} from a cross-check could be quoted from one section only, "
+                     "so it took no points.")
     if held - unsourced:
         notes.append(f"{held - unsourced} suspected {'problem is' if held - unsourced == 1 else 'problems are'} listed to check and took no points.")
     if outside:
-        notes.append(f"{outside} {'pairing was read but is' if outside == 1 else 'pairings were read but are'} not on any list, so {'it is' if outside == 1 else 'they are'} not scored.")
+        notes.append(f"{outside} whole-manuscript cross-{'check' if outside == 1 else 'checks'} found no verified conflict and took no points.")
     status = review_status or {}
     area = status.get("area_review") or {}
     if any(a.get("status") == "failed" for a in area.values()) or status.get("objective_check") == "failed":
         notes.append("An extra whole-paper check did not finish, so there may be more problems.")
     state = ("none" if not evaluated else "incomplete" if not_evaluated else
-             "limited" if (not_selected or held or notes) else "complete")
+             "limited" if (not_selected or held or [n for n in notes if "cross-check" not in n or "one section" in n]) else "complete")
     return {"state": state, "eligible": eligible, "evaluated": evaluated, "aligned": aligned, "problems": problems,
             "duplicates": duplicates, "held": held, "not_evaluated": not_evaluated, "not_selected": not_selected,
             "outside_lists": outside, "points_lost": float(sum(r["points"] for r in rows)), "notes": notes}
@@ -195,7 +205,7 @@ def tie_recommendations(recommendations, rows):
         elif row["result"] == "problem":
             rec["score_effect"] = f"{row['severity']}: -{row['points']:g} points."
         elif row["result"] == "held":
-            rec["score_effect"] = "No points: these two parts are on no list of compared pairs."
+            rec["score_effect"] = "No points: the conflict is not quoted from both sections."
         else:
             rec["score_effect"] = "No points."
         kept.append(rec)
@@ -208,7 +218,7 @@ def summary(flow, review_status=None) -> Dict[str, Any]:
     critical = sum(r["result"] == "problem" and r.get("severity") == "Critical" for r in rows)
     return {"model": MODEL, "ledger": rows, "coverage": dict(coverage(rows, review_status), critical_issues=critical),
             "formula": ("One Overall Score. It starts at 100 and loses the points of every distinct confirmed problem found in a "
-                        "listed pairing (Critical 15, Moderate 5, Minor 1). A pairing is charged once, at its worst grade. Aligned, "
-                        "duplicate, held, unreviewed and unscored pairings never count as problems. The four categories explain why a "
-                        "pairing is compared and are not scored."),
+                        "listed pairing, or in a whole-manuscript cross-check where both sections are quoted (Critical 15, Moderate 5, "
+                        "Minor 1). A pairing is charged once, at its worst grade. Aligned, duplicate, held, unreviewed and no-conflict "
+                        "checks never cost points. The four categories explain why a pairing is compared and are not scored."),
             "framework": pairing_framework.framework_report()}

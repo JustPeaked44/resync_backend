@@ -1,12 +1,12 @@
 # How Resync scores a manuscript
 
-Scoring version: `scoring-2026-12-15` (stored in every report as `scoring.scoring_version`, and shown in the score explanation and in the PDF).
+Scoring version: `scoring-2026-12-17` (stored in every report as `scoring.scoring_version`, and shown in the score explanation and in the PDF).
 
 The newest rules are in the last sections (32 onward; the credits a check can earn are in section 36; neighbour checks were removed in section 38); where an earlier section disagrees with them, the newest one applies.
 
 A report keeps the rules it was scored with. A report made with older rules says so ("Newer rules exist: scan again to use them"), so its numbers are never mistaken for the current rules. Bump `SCORING_VERSION` in `services/v7_scan.py` and `CURRENT_SCORING_VERSION` in the frontend (`src/screens/results/traceability.ts`) together on every rule change.
 
-## Current rules (scoring-2026-12-15): one Overall Score from the evaluated pairings
+## Current rules (scoring-2026-12-17): one Overall Score from the evaluated pairings
 
 **Adviser decision:** the four categories (Context, Operational, Logical, Evidence) are no longer scored. They are a framework that
 explains and validates why a pairing is compared (docs/PAIRING_FRAMEWORK.md). Nothing below depends on a category score, and no
@@ -36,8 +36,8 @@ skipped, duplicate or unlisted pairing is never treated as an inconsistency.
 
 1. **A pairing counts when it is on a category list** (docs/PAIRING_MATRIX.md). With a verified published source it is described as backed by
    it; without one (including the four sources that could not be found: Jose 2026, Sahbaz et al. 2026, Gottardi et al., Pangket et al. 2023) it
-   is a **Resync design rule, pending expert validation**, and still counts (project owner's decision, 2026-12-16). A pair on no list is read;
-   a confirmed finding in it is shown ("held") and takes no points. The category the AI labelled a finding with does not decide whether the
+   is a **Resync design rule, pending expert validation**, and still counts (project owner's decision, 2026-12-16). A pair on no list is a **whole-manuscript cross-check**:
+   a conflict quoted word for word from both of its sections costs the standard points (project owner's decision, 2026-12-17); with one side only it is "held" at 0 points; no conflict, 0 points. The category the AI labelled a finding with does not decide whether the
    pair counts (a test showed a stricter rule hid a planted defect).
 2. **A sentence is charged once.** Two problems that quote the same sentence are one inconsistency: the worst grade is charged, the other is
    a `duplicate` and its advice is dropped (`overall_score._verdicts`, `tie_recommendations`).
@@ -74,6 +74,7 @@ the website shows their saved overall only, with no category scores, and asks fo
 | `scoring-2026-11-30` | **Area = 100 minus a fixed cost per verified problem** (Critical 30, Moderate 15, Minor 5), whatever the length of the paper. A result called significant with p above 0.05 is found. "Table 2 shows..." paragraphs are read again. See section 22. |
 | `scoring-2026-11-30.2` | **Objective-first check**, the **AI's own area** for its findings, a finding the recheck misses is **lowered, not dropped**, near-exact quotes stand, and every recommendation says **where it came from**. See section 23. |
 | `scoring-2026-12-02.4` | **A check earns only 1.0, 0.5, 0.25 or 0.0.** A weak link, an unfinished AI review and an unconfirmed subject earn the nearest of 0.5, 0.25 and 0.0 to the model's rating, not the rating itself. See section 36. |
+| `scoring-2026-12-17` | A whole-manuscript cross-check with a conflict quoted from both sections now costs its severity points. A sentence already charged in a listed pairing is not charged again. |
 | `scoring-2026-12-15` | **One Overall Score**: 100 minus every distinct confirmed problem; categories label pairings and are not scored; a ledger lists every pairing. |
 | `scoring-2026-12-02.5` | **No advice under a description, table or diagram.** A recommendation is never given for a sentence under a part headed as one, and no linking sentence is asked for next to it. See section 37. |
 The code is `manuscript_score`, `_check`, `enforce_severity`, `score_cap` and `scoring_summary` in `services/v7_scan.py`.

@@ -52,11 +52,11 @@ def test_a_continued_table_or_a_database_table_description_joins_the_part_before
              "comparative matrix summary cont'd": "conclusion"}
     kept, excluded = v7_scan.comparable_sections_report(parsed, list(parsed), roles)
     assert [section["name"] for section in kept] == ["database design", "findings"]
-    # both are supporting text (a data-dictionary entry and a sentence describing a table, scoring-2026-11-30.8): they are filtered out of
-    # what is read and the two parts are left out, so neither is ever compared as a Conclusion
-    assert "Table 2.2 continues" not in kept[1]["text"] and "The Recommendation table stores" not in kept[0]["text"]
+    # owner decision 2026-12-17: nothing is left out. Both are read with the part before them, and neither is ever compared on
+    # its own as a Conclusion (the false finding this test was written for)
+    assert "The Recommendation table stores" in kept[0]["text"] and "Table 2.2 continues" in kept[1]["text"]
     assert kept[1]["text"].startswith("Most respondents rated the system")
-    assert {item["name"] for item in excluded} == {"recommendation", "comparative matrix summary cont'd"}
+    assert [item["reason"].split(":")[0] for item in excluded] == ['Joined to "database design"', 'Joined to "findings"']
 
 
 def test_advice_that_only_rewrites_a_table_description_or_a_figure_introduction_is_dropped():
