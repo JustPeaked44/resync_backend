@@ -5,6 +5,7 @@ import collections
 import contextlib
 import contextvars
 import hashlib
+import json
 import math
 import os
 import re
@@ -77,6 +78,9 @@ class AIQuotaReached(Exception):
 
 SCAN_REQUEST_BUDGET = int(os.getenv("GEMINI_SCAN_BUDGET", "30"))   # what one manuscript should cost in requests to Google
 _requests = collections.defaultdict(collections.Counter)   # scan id -> what the request was for -> requests sent
+_reused = collections.Counter()   # scan id -> requests its saved answers took when first asked
+_in_flight = {}                   # answer key -> future of the identical request being sent right now
+_asked = collections.defaultdict(set)   # scan id -> answer keys it has already asked for
 request_purpose = contextvars.ContextVar("gemini_request_purpose", default="other")
 
 
@@ -100,13 +104,15 @@ def scan_requests(scan_id=None):
 
 
 def budget_left():
-    return SCAN_REQUEST_BUDGET - scan_requests()
+    return SCAN_REQUEST_BUDGET - scan_requests() - _reused[scan_context.get()]   # a saved answer costs the budget what it first cost
 
 
 def log_scan_requests():
     """Writes how many requests the current scan sent to Google and what for, then forgets them."""
     scan_id = scan_context.get()
     counts = _requests.pop(scan_id, None)
+    _reused.pop(scan_id, None)
+    _asked.pop(scan_id, None)
     if counts:
         logging.getLogger("resync.gemini").info("Scan %s made %d Gemini requests (budget %d): %s", str(scan_id)[:8], sum(counts.values()),
                                                 SCAN_REQUEST_BUDGET, ", ".join(f"{name} {count}" for name, count in sorted(counts.items())))
@@ -334,7 +340,51 @@ async def _send(payload, key):
                                  headers={"Content-Type": "application/json", "x-goog-api-key": key})
 
 
+def _answered(response):
+    """True when the response holds an answer that reads as JSON. Only those are saved."""
+    try:
+        json.loads(response.json()["candidates"][0]["content"]["parts"][0]["text"])
+        return True
+    except (ValueError, KeyError, IndexError, TypeError):
+        return False
+
+
 async def post_gemini_with_retry(payload):
+    """The same request gets the same answer, from any account: a saved answer is reused, and an identical request already
+    on its way is waited for. So one paper scanned twice, even at the same moment, is judged once. A scan that asks the same
+    thing a second time could not use the first answer, so it gets a fresh one."""
+    from services.verdict_cache import VerdictCache   # it imports this module
+    scan_id = scan_context.get()
+    if scan_user.get() is None or not VerdictCache.enabled():
+        return await _ask_gemini(payload)
+    key = VerdictCache.fingerprint("answer", GEMINI_URL, payload)
+    if key in _asked[scan_id]:
+        response = await _ask_gemini(payload)
+        if _answered(response):
+            await VerdictCache.save_many({key: {"severity": "answer", "body": response.json(), "cost": 1}})
+        return response
+    _asked[scan_id].add(key)
+    while key in _in_flight:
+        await asyncio.shield(_in_flight[key])
+    pending = _in_flight[key] = asyncio.get_running_loop().create_future()
+    try:
+        saved = (await VerdictCache.get_many([key])).get(key)
+        if saved and "body" in saved:
+            if request_purpose.get() == "whole-paper" and budget_left() <= 0:
+                raise GeminiBudgetReached()
+            _reused[scan_id] += saved.get("cost", 1)
+            return httpx.Response(200, json=saved["body"], request=httpx.Request("POST", GEMINI_URL))
+        before = scan_requests()
+        response = await _ask_gemini(payload)
+        if _answered(response):
+            await VerdictCache.save_many({key: {"severity": "answer", "body": response.json(), "cost": max(1, scan_requests() - before)}})
+        return response
+    finally:
+        del _in_flight[key]
+        pending.set_result(None)
+
+
+async def _ask_gemini(payload):
     scan_id = scan_context.get()
     if quota_blocked():  # already known to be out of quota: fail at once instead of sending more doomed requests
         LIMITER.rate_limited.add(scan_id)

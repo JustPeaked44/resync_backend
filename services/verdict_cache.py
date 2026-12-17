@@ -4,6 +4,8 @@ Gemini can word things differently, or judge a borderline pair differently, from
 depend on that. A pair's verdict is saved under a fingerprint of exactly what the AI was shown (the two text windows, the
 section names, the model's ratings and the prompt version). Scanning an unchanged paper again, or a paper where only other
 sections changed, reuses the saved verdict instead of asking again, so the score cannot drift and no AI call is spent.
+Saved verdicts are shared by all accounts (owner's decision, 2026-12-18): the same paper gets the same result whoever scans
+it. A key is a fingerprint of the exact text shown to the AI, so only someone who already has that text can reach it.
 
 Best effort, like the section cache: a missing table or a slow database only means the AI is asked again.
 """
@@ -26,7 +28,7 @@ TABLE = "pair_verdict_cache"
 # Bump this whenever the pair prompts, the rules or how answers are read change: verdicts saved before no longer match.
 PROMPT_VERSION = "15"   # 2026-12-10: the four-area category rulebook. 14: 2026-12-01: a short name, acronym or full title of the same name is not an issue (rule 9). 13: 2026-11-30: tables, figures, captions, data dictionaries and lists are supporting context (rule 12). 12: 2026-11-30: a Minor needs only a real, quotable difference, not an "undeniable contradiction" (rule 10). 11: 2026-11-30: the AI's own area is kept, near-exact quotes stand, a finding the recheck misses is lowered. 10: 2026-11-29: every pair review is told the paper's general objective. 9: 2026-11-29: whole sections up to 20,000 characters. 8: whole sections up to 9,000. 7: 2026-11-29: review threshold 0.95. 6: 2026-11-29: stricter review (look for at least one Minor issue, term differences are Minor, a clean verdict must be justified). Version 5 was bumped because answers saved under 4 came from the over-cautious prompt of 96b74f3 and kept returning "no problem" (so reports with no recommendations, and scans that never needed Gemini). 4 was the numeric context and strict-quote rules
 # Old unscoped keys no longer match; existing rows are left untouched.
-KEY_VERSION = "1"
+KEY_VERSION = "2"   # 2: shared by all accounts
 MEMORY_LIMIT = 4000
 CHUNK = 100   # keys per database lookup
 
@@ -41,7 +43,7 @@ class VerdictCache:
     @staticmethod
     def fingerprint(*parts: Any) -> str:
         """The same input always gives the same key; any change to what the AI was shown gives a different one."""
-        return hashlib.sha256(json.dumps([KEY_VERSION, PROMPT_VERSION, scan_user.get(), *parts], sort_keys=True, default=str).encode("utf-8")).hexdigest()
+        return hashlib.sha256(json.dumps([KEY_VERSION, PROMPT_VERSION, *parts], sort_keys=True, default=str).encode("utf-8")).hexdigest()
 
     @classmethod
     async def get_many(cls, keys: Iterable[str]) -> Dict[str, Dict[str, Any]]:

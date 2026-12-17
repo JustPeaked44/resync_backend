@@ -14,7 +14,7 @@ from tests.test_v7_pipeline import build_scan
 from tests.test_verdict_cache import FakeClient
 
 
-def test_queued_users_keep_separate_verdicts(monkeypatch):
+def test_queued_users_share_verdicts_for_the_same_paper(monkeypatch):
     client = FakeClient()
     monkeypatch.setattr(verdict_cache.DatabasePersistenceService, 'get_client', lambda: client)
     monkeypatch.setenv('VERDICT_CACHE', 'on')
@@ -38,8 +38,8 @@ def test_queued_users_keep_separate_verdicts(monkeypatch):
         await asyncio.gather(*main._scan_workers)
     try:
         asyncio.run(run())
-        assert seen == [('A', None), ('B', None), ('A', {'severity': 'A'})]
-        assert len(client.rows) == 2
+        assert seen == [('A', None), ('B', {'severity': 'A'}), ('A', {'severity': 'B'})]
+        assert len(client.rows) == 1
     finally:
         verdict_cache.VerdictCache.forget_everything_in_memory()
 

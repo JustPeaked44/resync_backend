@@ -230,17 +230,17 @@ def test_when_the_second_review_cannot_run_the_first_verdict_stands(monkeypatch,
 
 
 
-def test_user_scoped_keys_and_cache_layers(monkeypatch, on):
+def test_accounts_share_verdicts_in_both_cache_layers(monkeypatch, on):
     client = FakeClient()
     monkeypatch.setattr(verdict_cache.DatabasePersistenceService, "get_client", lambda: client)
     key_a = v7_explain.pair_cache_key("A", "same", "B", "same", {"overall_coherence": .5, "objectives_alignment": .5, "methodology_fit": .5, "numeric_consistency": .5, "claim_support": .5}, True)
     asyncio.run(VerdictCache.save_many({key_a: verdict()}))
     gemini.scan_user.set("user-two")
     key_b = v7_explain.pair_cache_key("A", "same", "B", "same", {"overall_coherence": .5, "objectives_alignment": .5, "methodology_fit": .5, "numeric_consistency": .5, "claim_support": .5}, True)
-    assert key_a != key_b and len(key_a) == 64 and "user-one" not in key_a
-    assert asyncio.run(VerdictCache.get_many([key_b])) == {}
+    assert key_a == key_b and len(key_a) == 64 and "user-one" not in key_a   # shared by all accounts
+    assert asyncio.run(VerdictCache.get_many([key_b]))[key_b] == verdict()
     VerdictCache.forget_everything_in_memory()
-    assert asyncio.run(VerdictCache.get_many([key_b])) == {}
+    assert asyncio.run(VerdictCache.get_many([key_b]))[key_b] == verdict()
     gemini.scan_user.set("user-one")
     assert asyncio.run(VerdictCache.get_many([key_a]))[key_a] == verdict()
     monkeypatch.setattr(verdict_cache, "KEY_VERSION", "next")

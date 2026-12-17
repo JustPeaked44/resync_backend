@@ -2040,6 +2040,12 @@ async def apply_subject_check(flow, sections):
                                    reference_list=[{"section": a, "sentence": found["quote_a"]}], recommendations=advice, bridges=[])
 
 
+async def in_turn(turns, request):
+    """Waits for a turn, then gives the request EXPLAIN_TIMEOUT seconds. Time spent queuing for the turn does not count."""
+    async with turns:
+        return await asyncio.wait_for(request(), EXPLAIN_TIMEOUT)
+
+
 async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_paper_scanned=True):
     """`whole_paper_scanned` is False when the person chose which sections to scan: a part they left out is then not "missing", so the
     rule that reports results with no Methodology or no Conclusion does not run."""
@@ -2056,6 +2062,9 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
         full_check_task = full_check.start(sections)
     semaphore = asyncio.Semaphore(EXPLAIN_CONCURRENCY)
     log = logging.getLogger("resync.v7_scan")
+    # Batch reviews take turns, and the time limit starts at a batch's turn. Without this every batch started its clock at once
+    # and then queued for the per-minute limit, so the later ones timed out unsent and were asked again (more requests, longer scan).
+    turns = asyncio.Semaphore(max(EXPLAIN_CONCURRENCY, gemini.rpm()))
 
     def scores_of(pair):
         return dict(pair["scores"], pair_weight=pair["pair_weight"], pair_score=pair["pair_score"],
@@ -2083,7 +2092,7 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
         """One Gemini call for a whole severity group. Pairs it does not answer are reviewed one by one afterwards."""
         try:
             with gemini.purpose("pair batches"):
-                answers = await asyncio.wait_for(explain_batch(batch_items(group)), EXPLAIN_TIMEOUT)
+                answers = await in_turn(turns, lambda: explain_batch(batch_items(group)))
         except asyncio.TimeoutError:
             log.warning("A batch of %s pairs took over %ss; reviewing them one by one", len(group), EXPLAIN_TIMEOUT)
             return
