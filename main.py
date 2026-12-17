@@ -2682,6 +2682,9 @@ async def admin_payments(
     gateway_status: Optional[str] = Query(None, pattern="^(pending|paid|cancelled|expired)$"),
     date_from: Optional[date] = Query(None, alias="from", description="Philippine date, inclusive: YYYY-MM-DD"),
     date_to: Optional[date] = Query(None, alias="to", description="Philippine date, inclusive: YYYY-MM-DD"),
+    method: Optional[str] = Query(None, pattern="^(gcash|maya|card)$"),
+    source: Optional[str] = Query(None, pattern="^(checkout|receipt)$"),
+    q: Optional[str] = Query(None, max_length=100, description="Name, email or reference"),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     admin_id: str = Depends(get_admin_user_id),
@@ -2689,7 +2692,7 @@ async def admin_payments(
     if date_from and date_to and date_from > date_to:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="'from' must not be after 'to'.")
     return await payment_service.list_for_admin(status_filter, review_state, date_from, date_to, limit, offset,
-                                                gateway_status=gateway_status)
+                                                gateway_status=gateway_status, method=method, source=source, q=q)
 
 
 @app.get("/api/admin/payments/{pymt_txn_id}/proof", summary="An old receipt's proof of payment", tags=["Admin"])

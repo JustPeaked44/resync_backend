@@ -311,9 +311,19 @@ class PaymentService:
     @classmethod
     async def list_for_admin(cls, status: str = "all", review_state: Optional[str] = None, date_from: Optional[date] = None,
                              date_to: Optional[date] = None, limit: int = 50, offset: int = 0,
-                             gateway_status: Optional[str] = None) -> Dict[str, Any]:
+                             gateway_status: Optional[str] = None, method: Optional[str] = None,
+                             source: Optional[str] = None, q: Optional[str] = None) -> Dict[str, Any]:
         """Transactions matching the filters, one page at a time, with who sent them, who reviewed them and the audit trail."""
         rows = await cls._all_rows()
+        search = (q or "").strip().lower()
+        owners = (await cls._people_and_trail(rows))[0] if search else {}
+
+        def found(row):
+            person = owners.get(row["user_id"]) or {}
+            shown = public_row(row)
+            text = [person.get("user_first_name"), person.get("user_last_name"), person.get("user_email"), shown["reference"],
+                    shown["reference_number"], shown["session_id"]]
+            return search in " ".join(str(value) for value in text if value).lower()
 
         def matches(row):
             if status != "all" and public_status(row["pymt_txn_status"]) != status:
@@ -321,6 +331,12 @@ class PaymentService:
             if review_state and (row.get("pymt_txn_review_state") or "not_required") != review_state:
                 return False
             if gateway_status and row.get("pymt_txn_gateway_status") != gateway_status:
+                return False
+            if method and str(public_row(row)["method"] or "").lower() != method:
+                return False
+            if source and public_row(row)["provider"] != ("simulated" if source == "checkout" else "receipt"):
+                return False
+            if search and not found(row):
                 return False
             day = philippine_day(row["pymt_txn_created_at"])
             return (date_from is None or day >= date_from) and (date_to is None or day <= date_to)

@@ -216,3 +216,21 @@ def test_the_overview_counts_today_in_the_philippines(app):
     assert overview["philippine_date"] == today
     assert overview["all_time"]["count"] == 2 and overview["today"]["count"] == 2
     assert app.call("GET", f"/api/admin/payments?from={today}&to=2000-01-01", app.db.admin).status_code == 422
+
+
+def test_the_admin_list_filters_by_method_source_and_search(app):
+    session = app.call("POST", "/api/payments/checkout", app.db.student, json={"credit_amount": 5}).json()["session_id"]
+    app.call("POST", f"/api/payments/{session}/pay", app.db.student, json={"method": "maya"})
+
+    def sessions(query):
+        response = app.call("GET", f"/api/admin/payments?{query}", app.db.admin)
+        assert response.status_code == 200
+        return [item["session_id"] for item in response.json()["items"]]
+
+    assert sessions("method=maya") == [session]
+    assert sessions("method=card") == []
+    assert sessions("source=checkout") == [session]
+    assert sessions("source=receipt") == []
+    assert sessions(f"q={session}") == [session]
+    assert sessions("q=nobody-by-this-name") == []
+    assert app.call("GET", "/api/admin/payments?method=cash", app.db.admin).status_code == 422
