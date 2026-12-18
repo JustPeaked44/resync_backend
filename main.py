@@ -554,6 +554,19 @@ class ScanRequest(BaseModel):
     def _clean_selected_sections(cls, value):
         return section_selection.clean_selection(value)
 
+    previous_findings: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description=("Optional, a rescan only: the problems of the author's previous report as the author's browser kept them (the sections "
+                     "each was between, its grade and a hash of each quoted sentence, never paper text). One that is still, word for word, in "
+                     "the paper is kept; one whose sentence was edited is not (services/carry_over.py). Used for this scan only, never stored."),
+    )
+
+    @field_validator("previous_findings", mode="before")
+    @classmethod
+    def _clean_previous_findings(cls, value):
+        from services import carry_over
+        return carry_over.clean(value)
+
 
 class InconsistencyReport(BaseModel):
     """A quote-verified v7 finding."""
@@ -960,6 +973,8 @@ async def _execute_scan_pipeline(
         sections = [{**s, "role": section_roles[s["name"]]} if section_roles.get(s["name"]) and s.get("role") else s for s in sections]
     _v7_explain.PAPER_OBJECTIVE.set(paper_objective)
     _v7_explain.SECTION_ROLES.set(dict(section_roles))   # profile applicability_v1: each review is told what relates its two parts
+    from services import carry_over as _carry_over
+    _carry_over.PREVIOUS_FINDINGS.set(req.previous_findings)   # a rescan: the earlier problems the author has not edited are kept (this scan only)
     previous_report = None
     if _profiles.enabled("revisions_v1"):                    # candidate profile, OFF by default: is this a revised version?
         from services import revision as _revision
@@ -1448,6 +1463,7 @@ async def upload_and_start_scan(
     style_reference_url: Optional[str] = Form(None, description="Optional style reference URL"),
     pair_overrides: Optional[str] = Form(None, description='Optional JSON: {"include": [[a, b]], "exclude": [[a, b]]} section names'),
     selected_sections: Optional[str] = Form(None, description="Optional JSON array of the section names to scan (from the outline's scan_sections); omit to scan every section"),
+    previous_findings: Optional[str] = Form(None, description="Optional JSON: the previous report's problems for a rescan (see ScanRequest.previous_findings)"),
     authenticated_user_id: str = Depends(get_authenticated_user_id),
 ) -> ScanJobResponse:
     """
@@ -1488,6 +1504,7 @@ async def upload_and_start_scan(
         style_reference_url=style_reference_url,
         pair_overrides=_parse_pair_overrides(pair_overrides),
         selected_sections=selected_sections,
+        previous_findings=previous_findings,
     )
 
     reservation = _reserve_scan(req.user_id, len(file_bytes))
@@ -1533,6 +1550,7 @@ async def upload_and_run_scan(
     style_reference_url: Optional[str] = Form(None, description="Optional style reference URL"),
     pair_overrides: Optional[str] = Form(None, description='Optional JSON: {"include": [[a, b]], "exclude": [[a, b]]} section names'),
     selected_sections: Optional[str] = Form(None, description="Optional JSON array of the section names to scan (from the outline's scan_sections); omit to scan every section"),
+    previous_findings: Optional[str] = Form(None, description="Optional JSON: the previous report's problems for a rescan (see ScanRequest.previous_findings)"),
     authenticated_user_id: str = Depends(get_authenticated_user_id),
 ) -> ScanResponse:
     """
@@ -1572,6 +1590,7 @@ async def upload_and_run_scan(
         style_reference_url=style_reference_url,
         pair_overrides=_parse_pair_overrides(pair_overrides),
         selected_sections=selected_sections,
+        previous_findings=previous_findings,
     )
 
     reservation = _reserve_scan(req.user_id, len(file_bytes))

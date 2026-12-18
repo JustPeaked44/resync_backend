@@ -2219,6 +2219,8 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
         if scoring_profiles.enabled("revisions_v1"):
             from services import revision
             revision_outcome = await revision.reconcile(flow, sections)
+        from services import carry_over   # a rescan: problems of the previous report whose sentences were not edited are kept, once
+        carry_over.apply(flow, sections)
         for pair in flow:
             overall = pair["scores"]["overall_coherence"]
             if overall is None:

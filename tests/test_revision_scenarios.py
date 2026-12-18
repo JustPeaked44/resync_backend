@@ -95,3 +95,36 @@ def test_10_the_same_inconsistency_in_several_sections_is_charged_once():
     sections = paper(BEFORE, extra=[("hardware", "The phone needs Android 7.0 or later."), ("testing", "Testers used Android 9+ devices.")])
     found, points, _ = scan(sections)
     assert points == 5.0
+
+
+# ---- several independent problems: fixing one changes only that one (2026-12-18) --------------------------------------------------
+
+RESULTS_BAD = "Leadership was significantly correlated with engagement (r = -0.198, p = 0.088)."
+RESULTS_OK = "Leadership was significantly correlated with engagement (r = -0.198, p = 0.001)."
+
+
+def scan_two(network, results):
+    """Two different rules on two different pairings: the Android versions (network design) and a p-value called significant (results)."""
+    sections = paper(network, extra=[("results", results)])
+    flow = []
+    _ensure_pair(flow, sections, 0, 1)
+    _ensure_pair(flow, sections, 0, 2)
+    v7_scan.apply_version_conflicts(flow, sections, {})
+    v7_scan.apply_significance_conflicts(flow, sections)
+    for pair in flow:
+        if pair["explanation"]:
+            pair["severity"], pair["failed_dimension"] = pair["explanation"]["severity"], pair["explanation"]["failed_dimension"]
+    v7_scan.manuscript_score(flow)
+    rows = [(r["section_a"], r["section_b"]) for r in overall_score.ledger(flow) if r["result"] == "problem"]
+    return rows, 100.0 - overall_score.points_lost(flow)
+
+
+def test_11_fixing_one_of_two_problems_changes_only_that_problem_and_only_its_points():
+    both, score_both = scan_two(BEFORE, RESULTS_BAD)
+    assert len(both) == 2 and score_both == 90.0
+    android_fixed, score = scan_two(FIXED, RESULTS_BAD)
+    assert score == score_both + 5.0                   # exactly the points of the one problem that was fixed
+    assert android_fixed == [r for r in both if "results" in r]   # the other problem is still listed, unchanged
+    p_fixed, score = scan_two(BEFORE, RESULTS_OK)
+    assert score == score_both + 5.0 and p_fixed == [r for r in both if "network design" in r]
+    assert scan_two(FIXED, RESULTS_OK) == ([], 100.0)   # both fixed: no double counting, no leftovers
