@@ -33,6 +33,7 @@ _SENTENCE_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9(])")   # not on ":", so "The
 # Where an objective is looked for when no section is headed as the objectives, best first. The abstract comes last: it is
 # compared with the objectives, so it should not become them unless nothing else states the aim.
 _ROLE_ORDER = {"objectives": 0, "introduction": 1, "body": 2, "literature": 3, "methodology": 4, "abstract": 5}
+ASSIGNABLE_ROLES = {"introduction", "body"}   # parts that may take the objectives role; any other role is kept
 MIN_WORDS = 8   # shorter "sentences" are headings or fragments, never the objective
 
 
@@ -59,7 +60,8 @@ def _strength(sentence: str) -> int:
     return max((weight for weight, pattern in _PATTERNS if pattern.search(sentence)), default=0)
 
 
-def find_general_objective(sections: List[Dict[str, Any]], roles: Optional[Dict[str, str]] = None) -> Optional[Dict[str, Any]]:
+def find_general_objective(sections: List[Dict[str, Any]], roles: Optional[Dict[str, str]] = None,
+                           only_roles: Optional[set] = None) -> Optional[Dict[str, Any]]:
     """The sentence that states the paper's general objective and the section it is in, or None.
 
     Returns {"section", "index", "sentence", "strength", "from_heading"}. A section headed as the objectives wins when it states an
@@ -70,6 +72,8 @@ def find_general_objective(sections: List[Dict[str, Any]], roles: Optional[Dict[
         role = roles.get(section["name"]) or section.get("role") or "body"
         if role in ("results", "discussion", "conclusion", "recommendations", "references"):
             continue   # these report or reflect on the objective; they are what it is compared with
+        if only_roles is not None and role not in only_roles:
+            continue
         for position, sentence in enumerate(_sentences(section.get("text") or "")):
             strength = _strength(sentence)
             if not strength or len(sentence.split()) < MIN_WORDS:
@@ -90,6 +94,11 @@ def with_objective_role(sections: List[Dict[str, Any]], roles: Dict[str, str]) -
     updated = dict(roles)
     has_heading = any(roles.get(section["name"]) == "objectives" for section in sections)
     if found and not has_heading and roles.get(found["section"]) != "abstract":
-        updated[found["section"]] = "objectives"
-        found = {**found, "role_assigned": True, "previous_role": roles.get(found["section"]) or "body"}
+        # Only a part with no role of its own can become the objectives. A methodology, literature or ethics part that happens to
+        # state the aim keeps its role: taking it away left the paper with no methodology to compare with the objectives
+        # (audit 2026-12-18: three of ten real papers lost their methodology this way).
+        holder = find_general_objective(sections, roles, only_roles=ASSIGNABLE_ROLES)
+        if holder:
+            updated[holder["section"]] = "objectives"
+            found = {**found, "role_assigned": True, "role_section": holder["section"], "previous_role": roles.get(holder["section"]) or "body"}
     return {"roles": updated, "objective": found}

@@ -54,3 +54,21 @@ def test_every_ai_pair_review_is_told_the_general_objective():
     finally:
         v7_explain.PAPER_OBJECTIVE.reset(token)
     assert "general objective" not in v7_explain._pair_view("results", "a", "conclusion", "b", False)["view_note"]
+
+
+def test_a_methodology_that_states_the_aim_keeps_its_role_and_the_introduction_becomes_the_objectives():
+    paper = sections("Abstract text about the study.",
+                     "Many older adults live alone. This study aims to explore how they cope with loneliness in the province.",
+                     "Objective: To determine how older adults in the province cope with loneliness. A survey was used with 120 respondents.",
+                     "Most coped by prayer.", "Prayer helps.")
+    result = with_objective_role(paper, ROLES)
+    assert result["roles"]["methodology"] == "methodology"            # not taken away: the paper still has a methodology to check
+    assert result["roles"]["introduction"] == "objectives"
+
+
+def test_with_no_part_free_to_take_the_role_nothing_is_reassigned():
+    paper = [{"name": "methodology", "text": "This study was conducted to determine how students cope with stress in school. A survey was used."},
+             {"name": "results", "text": "Most coped well."}]
+    result = with_objective_role(paper, {"methodology": "methodology", "results": "results"})
+    assert result["roles"] == {"methodology": "methodology", "results": "results"}
+    assert result["objective"]["section"] == "methodology"            # the aim is still found and used by the AI review

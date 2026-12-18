@@ -2535,7 +2535,11 @@ async def google_doc_payload(doc_url: str, filename: Optional[str] = None):
     if os.getenv("GDOC_AS_DOCX", "on").strip().lower() in ("off", "false", "0", "no"):
         return None, filename
     try:
-        data, name = await download_google_docx(DocumentIngestionService.extract_google_doc_id(doc_url))
+        doc_id = DocumentIngestionService.extract_google_doc_id(doc_url)
+        # A scan always reads the document as it is now: the five-minute copy kept for the preview must not be scanned, or a paper
+        # that was just corrected is scanned as it was before the correction and the score does not change (found 2026-12-18).
+        _gdoc_docx_cache.pop(doc_id, None)
+        data, name = await download_google_docx(doc_id)
         return (bytes(data), name or filename) if data else (None, filename)
     except Exception as error:
         logger.warning("Google Doc %s could not be read as a Word file (%s); using its text export", doc_url[:60], error)

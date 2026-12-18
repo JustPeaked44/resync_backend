@@ -129,3 +129,22 @@ def test_a_whole_paper_conflict_with_no_rewrite_still_gets_a_card_and_costs_poin
     _, breakdown = manuscript_score([pair])
     assert len(recommendations) == 1 and recommendations[0]["kind"] == "note"
     assert pair["severity"] == "Moderate" and breakdown["operational_alignment"]["score"] == 25.0
+
+
+def test_a_scan_reads_the_google_doc_as_it_is_now_not_the_preview_copy(monkeypatch):
+    """A paper corrected after its preview was opened must be scanned as corrected (found 2026-12-18: the score did not change)."""
+    import asyncio
+    import main
+    versions = iter([b"PK-before", b"PK-after"])
+
+    async def fresh_download(doc_id):
+        cached = main._gdoc_docx_cache.get(doc_id)
+        return (cached[1], "x.docx") if cached else (next(versions), "x.docx")
+
+    monkeypatch.setenv("GDOC_AS_DOCX", "on")
+    monkeypatch.setattr(main, "download_google_docx", fresh_download)
+    url = "https://docs.google.com/document/d/abcdefghijklmnop/edit"
+    main._gdoc_docx_cache["abcdefghijklmnop"] = (__import__("time").time(), b"PK-preview", "x.docx")
+    data, _ = asyncio.run(main.google_doc_payload(url, None))
+    assert data == b"PK-before"   # the saved preview copy was not used
+    main._gdoc_docx_cache.pop("abcdefghijklmnop", None)
