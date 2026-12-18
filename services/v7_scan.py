@@ -2257,7 +2257,7 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
             from services import revision
             revision_outcome = await revision.reconcile(flow, sections)
         from services import carry_over   # a rescan: problems of the previous report whose sentences were not edited are kept, once
-        carry_over.apply(flow, sections)
+        carry_outcomes = carry_over.apply(flow, sections)
         for pair in flow:
             overall = pair["scores"]["overall_coherence"]
             if overall is None:
@@ -2304,6 +2304,9 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
         unverified = [{"pair_order": p["order"], "section_a": p["section_a"], "section_b": p["section_b"], **item}
                       for p in flow for item in ((p["explanation"] or {}).get("unverified") or [])]
         review_status["unverified"] = len(unverified)
+        if carry_outcomes:   # a rescan: what became of each earlier finding, kept in the saved report (never changes the score)
+            from services import carry_over as _carry_over
+            review_status["rescan"] = _carry_over.summary(carry_outcomes, flow, sections)
         if strict:
             review_status["not_selected"] = sum(bool(p.get("not_selected")) for p in flow)
             review_status["rejected_quotes"] = [{"pair_order": p["order"], "section_a": p["section_a"], "section_b": p["section_b"], **item}

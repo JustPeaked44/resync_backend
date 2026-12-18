@@ -50,6 +50,8 @@ def _same(a, b) -> bool:
 
 
 def _carried(item) -> bool:
+    # Only what the revisions_v1 profile brings from an AI reading of the previous version is held as stale. A finding the rescan baseline
+    # (services/carry_over.py) puts back is NOT: its quoted sentences are checked word for word against the current paper, below, like any other.
     return item.get("source") == "revision" or str(item.get("source") or "").startswith("Carried over")
 
 

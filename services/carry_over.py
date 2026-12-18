@@ -1,9 +1,10 @@
 """Findings of the author's previous scan that the author has not edited (2026-12-18).
 
 A rescan reads the paper again, and the AI review can differ from one reading to the next, so a problem nobody touched could vanish
-from the list and the score would rise by more than the fixes are worth. The author's own browser therefore sends, with a rescan, a
-short list of the problems the previous report listed: the sections each was between, its grade, and a hash of each quoted sentence
-(never the text of the paper; see src/lib/revisionLabels.ts). Resync keeps nothing between scans: this list lives for one scan only.
+from the list and the score would rise by more than the fixes are worth. The server therefore takes, for a rescan, the problems listed
+by this person's latest saved report of the SAME paper (server_baseline: the person's own completed reports in `analysis_run`, the one
+whose text overlaps the new paper; no new table). From it: the sections each problem was between, its grade, and a hash of each quoted
+sentence. Nothing comes from the browser, so every device and a cleared browser give the same result (2026-12-18).
 
 For every listed problem the NEW paper decides, with no AI and no guessing:
   addressed   a quoted sentence was changed or removed: nothing is carried, the new reading decides what is left
@@ -20,6 +21,8 @@ from contextvars import ContextVar
 from typing import Any, Dict, List, Optional
 
 PREVIOUS_FINDINGS: ContextVar = ContextVar("previous_findings", default=None)
+BASELINE: ContextVar = ContextVar("rescan_baseline", default=None)   # which saved report the findings came from (kept in the report, never shown)
+LOOKED_BACK = 8   # saved reports looked through, newest first (design choice)
 MAX_FINDINGS = 80     # a report lists far fewer; a cap so a request cannot make the scan do unbounded work
 MAX_ANCHORS = 6
 GRADES = ("Critical", "Moderate", "Minor")
@@ -27,7 +30,9 @@ DIMENSION = {"Context Alignment": "objectives_alignment", "Operational Alignment
              "Logical Support": "claim_support", "Evidence Consistency": "numeric_consistency",
              "Context": "objectives_alignment", "Operational": "methodology_fit", "Logical": "claim_support", "Evidence": "numeric_consistency"}
 CATEGORY = {"objectives_alignment": "objectives", "methodology_fit": "methodology", "claim_support": "claims", "numeric_consistency": "numeric"}
-SOURCE = "Carried over from your previous scan: this sentence has not been edited since."
+# Nothing on the page says a finding was carried: its card reads like any other. The record of what was carried is in the saved report
+# (review_status.rescan), for the backend only (owner's decision, 2026-12-18).
+NEUTRAL_WHY = "These sentences still do not agree with each other."
 
 
 def squash(text: Any) -> str:
@@ -81,6 +86,70 @@ def clean(value: Any) -> Optional[List[Dict[str, Any]]]:
     return out or None
 
 
+def findings_from_report(result: Any) -> List[Dict[str, Any]]:
+    """The problems a saved report charged, as findings: sections, grade, and a hash of each whole quoted sentence found in its saved text."""
+    if not isinstance(result, dict) or (result.get("scoring") or {}).get("no_score"):
+        return []
+    sections = result.get("manuscript_sections") or []
+    pairs = {p.get("order"): p for p in result.get("manuscript_flow") or [] if isinstance(p, dict)}
+    out = []
+    for row in (result.get("scoring") or {}).get("ledger") or []:
+        if not isinstance(row, dict) or row.get("result") != "problem" or row.get("severity") not in GRADES:
+            continue
+        anchors = []
+        for item in row.get("evidence") or []:
+            section = next((s for s in sections if s.get("name") == item.get("section")), None)
+            wanted = squash(item.get("quote"))
+            hit = next((s for s in sentences(section.get("text")) if wanted and wanted in squash(s)), None) if section else None
+            anchor = {"section": section["name"], "hash": hash_text(hit)} if hit else None
+            if anchor and anchor not in anchors:
+                anchors.append(anchor)
+        if not anchors:
+            continue
+        first = next((h for h in ((pairs.get(row.get("order")) or {}).get("explanation") or {}).get("highlighted_inconsistencies") or []
+                      if isinstance(h, dict) and h.get("what")), {})
+        out.append({"severity": row["severity"], "part": str(row.get("charged") or "")[:60], "anchors": anchors[:MAX_ANCHORS],
+                    "label": f'{row.get("section_a", "")} / {row.get("section_b", "")}'[:200],
+                    "what": str(first.get("what") or "")[:300], "why": str(first.get("why") or "")[:600]})
+        if len(out) >= MAX_FINDINGS:
+            break
+    return out
+
+
+async def server_baseline(client, user_id: str, current_run_id: str, sections) -> Optional[Dict[str, Any]]:
+    """This person's newest completed report of the same paper, as {"findings", "run_id", "created_at", "similarity"}, or None (a first
+    scan, no earlier report, a report that is not a baseline, or the database cannot be read: the scan then runs in full, as always).
+    Only the person's own reports are read. "The same paper" is decided by how much of the new text the earlier report's text shares
+    (revision.SAME_PAPER, UNTUNED), never by which scan came last, so another paper scanned in between is not mistaken for it."""
+    import asyncio
+    import logging
+    from services import revision
+    from services.db_service import RUN_CREATED, RUN_ID, RUN_RESULT, RUN_STATUS, RUN_TABLE
+    log = logging.getLogger("resync.carry_over")
+    if not user_id or not sections:
+        return None
+    try:
+        listed = await asyncio.to_thread(lambda: client.table(RUN_TABLE).select(f"{RUN_ID},{RUN_CREATED}")
+                                         .eq("user_id", user_id).eq(RUN_STATUS, "completed")
+                                         .order(RUN_CREATED, desc=True).limit(LOOKED_BACK + 1).execute())
+        for row in listed.data or []:
+            if row.get(RUN_ID) == current_run_id:
+                continue
+            found = await asyncio.to_thread(lambda run=row.get(RUN_ID): client.table(RUN_TABLE).select(RUN_RESULT)
+                                            .eq("user_id", user_id).eq(RUN_ID, run).execute())
+            result = (found.data or [{}])[0].get(RUN_RESULT)
+            if not isinstance(result, dict):
+                continue
+            share = revision.similarity(result.get("manuscript_sections") or [], sections)
+            if share < revision.SAME_PAPER:
+                continue
+            findings = findings_from_report(result)
+            return {"findings": findings, "run_id": row.get(RUN_ID), "created_at": row.get(RUN_CREATED), "similarity": round(share, 3)} if findings else None
+    except Exception as error:   # no history is never a reason to fail a scan
+        log.warning("The earlier report could not be read for a rescan: %s", type(error).__name__)
+    return None
+
+
 def _quoted(flow) -> List[str]:
     return [q for pair in flow for item in ((pair.get("explanation") or {}).get("highlighted_inconsistencies") or [])
             if (q := squash(item.get("quote")))]
@@ -115,18 +184,21 @@ def apply(flow: List[Dict[str, Any]], sections: List[Dict[str, Any]], findings: 
             if position not in by_hash:
                 by_hash[position] = {hash_text(s): s for s in sentences(sections[position].get("text"))}
             sentence = by_hash[position].get(anchor["hash"])
-            if sentence is None:
-                break
-            located.append((position, sentence))
+            if sentence is not None:
+                located.append((position, sentence))
         if len(located) < len(finding["anchors"]):
-            outcomes.append({**_brief(finding), "status": "addressed"})
+            # Editing a quoted sentence settles the clash (the fix goes on one side only), so a finding of two sentences is resolved. A finding
+            # that quotes three or more places and had only some of them edited may still clash elsewhere: partially resolved, and the new
+            # review of those parts decides (it is not carried, and nothing is charged for it here).
+            partial = len(finding["anchors"]) >= PARTIAL_FROM and bool(located)
+            outcomes.append({**_brief(finding), "status": "partially_resolved" if partial else "addressed"})
             continue
         if _already_reported(reported, located):
-            outcomes.append({**_brief(finding), "status": "still_found"})
+            outcomes.append({**_brief(finding), "status": "still_found", "quotes": _located(sections, located)})
             continue
         if _carry(flow, sections, finding, located, full_check, v7_scan):
             added = True
-            outcomes.append({**_brief(finding), "status": "carried"})
+            outcomes.append({**_brief(finding), "status": "carried", "quotes": _located(sections, located)})
         else:
             outcomes.append({**_brief(finding), "status": "not_compared"})
     if added:
@@ -134,6 +206,46 @@ def apply(flow: List[Dict[str, Any]], sections: List[Dict[str, Any]], findings: 
         for position, pair in enumerate(flow, 1):
             pair["order"] = position
     return outcomes
+
+
+PARTIAL_FROM = 3   # quoted sentences a finding needs before "some edited, some not" means partly resolved (design choice)
+
+# What each outcome is called in the report's `rescan` summary
+PUBLIC_STATUS = {"addressed": "resolved", "partially_resolved": "partially_resolved", "carried": "unresolved", "still_found": "unresolved",
+                 "not_compared": "unable_to_verify"}
+
+
+def summary(outcomes: List[Dict[str, Any]], flow, sections, findings: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """How the earlier findings stand after this scan, and how many problems are new: kept in the saved report so the backend, the
+    database and the page can be checked against one account of the rescan. A new issue is a problem of this scan that quotes no
+    sentence of any earlier finding. Nothing here changes the score."""
+    from services import overall_score
+    findings = findings if findings is not None else PREVIOUS_FINDINGS.get() or []
+    earlier = {anchor["hash"] for finding in findings for anchor in finding["anchors"]}
+    new, new_rows = 0, []
+    for row in overall_score.ledger(flow):
+        if row["result"] != "problem":
+            continue
+        hashes = {hash_text(sentence) for item in row.get("evidence") or [] for section in sections if section["name"] == item.get("section")
+                  for sentence in sentences(section.get("text")) if squash(item.get("quote")) in squash(sentence)}
+        if not (hashes & earlier):
+            new += 1
+            new_rows.append({"label": f'{row.get("section_a", "")} / {row.get("section_b", "")}', "severity": row.get("severity"),
+                             "origin": "newly_detected", "quotes": [{"section": i.get("section"), "quote": i.get("quote")} for i in row.get("evidence") or []]})
+    counts = {name: 0 for name in ("resolved", "partially_resolved", "unresolved", "unable_to_verify")}
+    for outcome in outcomes:
+        counts[PUBLIC_STATUS[outcome["status"]]] += 1
+    baseline = BASELINE.get() or {}
+    return {**counts, "new_issues": new,
+            "baseline": {key: baseline.get(key) for key in ("run_id", "created_at", "similarity")} if baseline else None,
+            "findings": [{"label": o["label"], "severity": o["severity"], "status": PUBLIC_STATUS[o["status"]],
+                          "origin": "carried_over" if o["status"] == "carried" else "previous_scan", "quotes": o.get("quotes") or []}
+                         for o in outcomes],
+            "newly_detected": new_rows}
+
+
+def _located(sections, located) -> List[Dict[str, str]]:
+    return [{"section": sections[position]["name"], "quote": sentence} for position, sentence in located]
 
 
 def _brief(finding) -> Dict[str, Any]:
@@ -153,19 +265,20 @@ def _carry(flow, sections, finding, located, full_check, v7_scan) -> bool:
         return False
     dimension = DIMENSION.get(finding["part"], "claim_support")
     explanation = pair["explanation"] or v7_scan._empty_explanation()
-    issue = "A problem found in your previous scan is still here: the quoted sentences have not been edited."
+    issue = finding.get("why") or NEUTRAL_WHY
+    what = finding.get("what") or finding["label"] or "A mismatch between two parts"
     first_position, first = located[0]
     for position, sentence in located:
         explanation["highlighted_inconsistencies"].append({
-            "section": sections[position]["name"], "quote": sentence, "what": finding["label"] or issue, "why": issue,
-            "source": "previous scan", **({"within": True} if inside else {})})
+            "section": sections[position]["name"], "quote": sentence, "what": what, "why": issue,
+            "carried_over": True, **({"within": True} if inside else {})})
         explanation["reference_list"].append({"section": sections[position]["name"], "sentence": sentence})
     others = [(sections[p]["name"], s) for p, s in located[1:]]
     advice = (f'Make this sentence agree with "{others[0][0]}": "{others[0][1]}", or explain the difference.' if others
               else "Edit this sentence so it no longer contradicts the rest of this section, or explain the difference.")
     explanation["recommendations"].append({
         "section": sections[first_position]["name"], "original_sentence": first, "kind": "note", "recommended_revision": advice,
-        "action": advice, "issue": issue, "category": CATEGORY[dimension], "source": SOURCE})
+        "action": advice, "issue": issue, "category": CATEGORY[dimension], "carried_over": True})
     v7_scan.charge_dimension(explanation, dimension, finding["severity"])
     if dimension == "numeric_consistency":
         pair["numeric_applicable"] = True

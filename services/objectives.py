@@ -43,6 +43,42 @@ def objective_missing(objective, roles) -> bool:
     return not objective and "objectives" not in (roles or {}).values()
 
 
+MISSING_MESSAGE = ("Scanning cannot proceed because the Research Objectives section could not be identified. "
+                   "Please restore the section or verify that the uploaded document contains it.")
+NOT_READ_MESSAGE = ("Scanning cannot proceed because Resync found wording about the research objectives in your document but could not "
+                    "read it as a section. Put a heading such as \u201cObjectives of the Study\u201d on its own line, write the objectives "
+                    "under it, and upload the document again.")
+# A line that is a heading for the objectives, whatever the numbering: "Objectives of the Study", "Research Objectives",
+# "Specific Objectives", "Aims and Objectives", "Statement of the Objectives", "Purpose of the Study".
+_OBJECTIVES_HEADING = re.compile(
+    r"^(?:(?:general|specific|main|research|study)\s+)?(?:objectives?|aims?)(?:\s+and\s+(?:objectives?|aims?|scope))?(?:\s+(?:of|for)\s+(?:the|this)\s+(?:study|research|paper|project))?$"
+    r"|^(?:aims?\s+and\s+)?(?:objectives?|aims?)\s+(?:of|for)\s+(?:the|this)\s+(?:study|research|paper|project)$"
+    r"|^statement\s+of\s+(?:the\s+)?(?:objectives?|purpose)$|^purpose\s+of\s+(?:the|this)\s+study$|^research\s+questions?$", re.I)
+
+
+def has_objectives_heading(text: str) -> bool:
+    """True when a line of the document is, by itself, a heading for the objectives (never a sentence that mentions them)."""
+    for line in (text or "").splitlines():
+        heading = re.sub(r"^(?:chapter\s+\w+\s*[:.\-\u2013\u2014]?\s*)?(?:\d+(?:\.\d+)*[.)]?|[ivxl]+[.)])?\s*", "", line.strip(), flags=re.I).strip(" :.-\u2013\u2014\t")
+        if heading and len(heading.split()) <= 8 and not line.strip().endswith((".", "?", "!")) and _OBJECTIVES_HEADING.match(heading):
+            return True
+    return False
+
+
+def refusal(raw_text: str) -> Dict[str, str]:
+    """Why a paper with no objective cannot be scanned: the section is not there, or it is there and could not be read."""
+    wording = has_objectives_heading(raw_text) or find_general_objective([{"name": "document", "text": raw_text or ""}]) is not None
+    return {"kind": "not_read" if wording else "missing", "message": NOT_READ_MESSAGE if wording else MISSING_MESSAGE}
+
+
+def scan_gate(objective, roles, raw_text: str, selection_active: bool) -> Optional[Dict[str, str]]:
+    """None when the scan may go on, else {"kind", "message"}. The whole paper is compared with its objectives, so a paper that states none
+    cannot be scored; a scan of sections the person chose does not need them."""
+    if selection_active or not objective_missing(objective, roles):
+        return None
+    return refusal(raw_text)
+
+
 ASSIGNABLE_ROLES = {"introduction", "body"}   # parts that may take the objectives role; any other role is kept
 MIN_WORDS = 8   # shorter "sentences" are headings or fragments, never the objective
 
@@ -66,7 +102,14 @@ def _sentences(text: str) -> List[str]:
     return [part.strip() for line in _lines(text) for part in _SENTENCE_RE.split(line) if part.strip()]
 
 
+# A sentence that only points at the objectives ("The objectives are discussed in Chapter 1.") states none (2026-12-18).
+_PASSING = re.compile(r"\b(?:discussed|described|presented|outlined|listed|stated|explained|detailed|covered|elaborated)\s+"
+                      r"(?:in|under|below|above|later|earlier|further|elsewhere)\b", re.I)
+
+
 def _strength(sentence: str) -> int:
+    if _PASSING.search(sentence):
+        return 0
     return max((weight for weight, pattern in _PATTERNS if pattern.search(sentence)), default=0)
 
 

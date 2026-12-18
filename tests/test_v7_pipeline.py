@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 import main
+from services import objectives as _objectives_module
 from services import parser, v7_explain
 from services import v7_scan
 
@@ -21,6 +22,8 @@ def fake_manuscripts_count_as_papers(monkeypatch):
 def build_scan(monkeypatch, reuse_saved_sections=False, captured=None):
     captured = captured if captured is not None else {}
     captured.update({"ingested": 0, "parsed": 0, "cache_find": [], "cache_save": []})
+    if not captured.get("real_objectives_gate"):   # these fake papers are a few sentences and state no objective; the gate has its own tests
+        monkeypatch.setattr(_objectives_module, "scan_gate", lambda *_, **__: None)
     # each part is long enough to be compared (scoring-2026-11-30.5: a part with no known role needs 40 words, a main part 15)
     fill = " This part goes on to describe the study in ordinary sentences, so that it is long enough to be a real part of the paper and not a table label or a short statement that the scan leaves out before it compares the parts."
     sections = {"Related Studies": "A source sentence with several words." + fill,
@@ -417,3 +420,12 @@ def test_pipeline_joins_cancelled_citation_and_whole_paper_tasks(monkeypatch):
     with pytest.raises(ValueError, match="model failed"):
         build_scan(monkeypatch, captured=captured)
     assert sorted(captured["joined"]) == [0, 1]
+
+
+def test_the_real_pipeline_stops_before_any_score_when_the_paper_states_no_objective(monkeypatch):
+    """The fake paper has no objectives section and no aim sentence: the scan is refused with the plain message, nothing is saved or sent."""
+    captured = {"real_objectives_gate": True}
+    with pytest.raises(main.NotAResearchPaper) as refused:
+        build_scan(monkeypatch, captured=captured)
+    assert refused.value.detail == _objectives_module.MISSING_MESSAGE
+    assert "save" not in captured and "notified" not in captured
