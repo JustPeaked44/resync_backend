@@ -36,8 +36,8 @@ _quota_blocked_until = {}
 
 # Tried in this order; each next one is used only when every one before it is out of daily quota. Keys from different Google
 # projects have separate quotas, so each fallback should come from its own project.
-FALLBACK_KEY_NAMES = ("GEMINI_API_KEY_FALLBACK", "GEMINI_API_KEY_FALLBACK_2")
-KEY_ORDINALS = ("first", "second", "third", "fourth")
+FALLBACK_KEY_NAMES = ("GEMINI_API_KEY_FALLBACK", "GEMINI_API_KEY_FALLBACK_2", "GEMINI_API_KEY_FALLBACK_3", "GEMINI_API_KEY_FALLBACK_4")
+KEY_ORDINALS = ("first", "second", "third", "fourth", "fifth")
 
 
 def _configured_keys():
