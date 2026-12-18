@@ -109,6 +109,8 @@ def findings_from_report(result: Any) -> List[Dict[str, Any]]:
         first = next((h for h in ((pairs.get(row.get("order")) or {}).get("explanation") or {}).get("highlighted_inconsistencies") or []
                       if isinstance(h, dict) and h.get("what")), {})
         out.append({"severity": row["severity"], "part": str(row.get("charged") or "")[:60], "anchors": anchors[:MAX_ANCHORS],
+                    "pair": [str(row.get("section_a") or ""), str(row.get("section_b") or "")], "within": row.get("within") or None,
+                    "points": float(row.get("points") or 0.0),
                     "label": f'{row.get("section_a", "")} / {row.get("section_b", "")}'[:200],
                     "what": str(first.get("what") or "")[:300], "why": str(first.get("why") or "")[:600]})
         if len(out) >= MAX_FINDINGS:
@@ -161,6 +163,40 @@ def _already_reported(reported, located) -> bool:
     return any(quote in sentence or sentence in quote for quote in reported for sentence in wanted)
 
 
+def _idents(names, part_or_dimension, within=None) -> set:
+    """The identity of a finding: WHICH relationship (the two sections, or the one section it is inside) and WHICH kind of problem
+    (the area it is charged to). It does not depend on the wording of the quoted sentences, so rewording a sentence does not make a
+    finding a different one (2026-12-19)."""
+    dimension = DIMENSION.get(part_or_dimension) or (part_or_dimension if part_or_dimension in CATEGORY else "claim_support")
+    out = {(frozenset(section_key(n) for n in names if n), dimension)}
+    if within:
+        out.add((frozenset({section_key(within)}), dimension))
+    return out
+
+
+def _fresh(flow) -> Dict[Any, str]:
+    """Every identity the NEW reading of the paper reports as a problem, with the grade it gave."""
+    found: Dict[Any, str] = {}
+    for pair in flow:
+        explanation = pair.get("explanation") or {}
+        if explanation.get("severity") not in GRADES:
+            continue
+        dimensions = {explanation.get("failed_dimension"), *(explanation.get("also_failed") or {})} & set(CATEGORY)
+        withins = {pair.get("within_section")} | {item.get("section") for item in explanation.get("highlighted_inconsistencies") or []
+                                                  if item.get("within")}
+        for dimension in dimensions:
+            for withing in withins - {None}:
+                for ident in _idents([], dimension, withing):
+                    found.setdefault(ident, explanation["severity"])
+            for ident in _idents([pair.get("section_a"), pair.get("section_b")], dimension):
+                found.setdefault(ident, explanation["severity"])
+    return found
+
+
+def _identity_of(finding) -> set:
+    return _idents(finding.get("pair") or [], finding.get("part") or "", finding.get("within")) if finding.get("pair") else set()
+
+
 def apply(flow: List[Dict[str, Any]], sections: List[Dict[str, Any]], findings: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
     """Accounts for every earlier finding in `findings` (default: the ones set for this scan). Returns what became of each."""
     from services import full_check, v7_scan
@@ -172,6 +208,7 @@ def apply(flow: List[Dict[str, Any]], sections: List[Dict[str, Any]], findings: 
         index.setdefault(section_key(section["name"]), position)
     by_hash: Dict[int, Dict[str, str]] = {}
     reported = _quoted(flow)   # what the new reading found by itself: taken before anything is carried, so a carried problem never hides another
+    fresh = _fresh(flow)       # likewise: the relationships and kinds of problem the new reading reports
     outcomes, added = [], False
     for finding in findings:
         keys = [section_key(a["section"]) for a in finding["anchors"]]
@@ -186,7 +223,15 @@ def apply(flow: List[Dict[str, Any]], sections: List[Dict[str, Any]], findings: 
             sentence = by_hash[position].get(anchor["hash"])
             if sentence is not None:
                 located.append((position, sentence))
-        if len(located) < len(finding["anchors"]):
+        edited = len(located) < len(finding["anchors"])
+        merged = _identity_of(finding) & set(fresh)
+        if merged:
+            # The new reading reports the SAME underlying issue (same relationship, same kind), whatever the sentences now say: it is one
+            # finding, charged once by the new reading with the grade the new reading gave, never a second "new" one.
+            outcomes.append({**_brief(finding), "status": "still_found",
+                             "quotes": _located(sections, located), "reworded": edited})
+            continue
+        if edited:
             # Editing a quoted sentence settles the clash (the fix goes on one side only), so a finding of two sentences is resolved. A finding
             # that quotes three or more places and had only some of them edited may still clash elsewhere: partially resolved, and the new
             # review of those parts decides (it is not carried, and nothing is charged for it here).
@@ -222,24 +267,35 @@ def summary(outcomes: List[Dict[str, Any]], flow, sections, findings: Optional[L
     from services import overall_score
     findings = findings if findings is not None else PREVIOUS_FINDINGS.get() or []
     earlier = {anchor["hash"] for finding in findings for anchor in finding["anchors"]}
-    new, new_rows = 0, []
+    earlier_identities = set().union(*[_identity_of(finding) for finding in findings]) if findings else set()
+    new, new_rows, lost_now = 0, [], 0.0
     for row in overall_score.ledger(flow):
         if row["result"] != "problem":
             continue
         hashes = {hash_text(sentence) for item in row.get("evidence") or [] for section in sections if section["name"] == item.get("section")
                   for sentence in sentences(section.get("text")) if squash(item.get("quote")) in squash(sentence)}
-        if not (hashes & earlier):
+        lost_now += float(row.get("points") or 0.0)
+        if not (hashes & earlier) and not (_idents([row.get("section_a"), row.get("section_b")], row.get("charged") or "", row.get("within"))
+                                           & earlier_identities):
             new += 1
             new_rows.append({"label": f'{row.get("section_a", "")} / {row.get("section_b", "")}', "severity": row.get("severity"),
-                             "origin": "newly_detected", "quotes": [{"section": i.get("section"), "quote": i.get("quote")} for i in row.get("evidence") or []]})
+                             "origin": "newly_detected", "points": float(row.get("points") or 0.0), "quotes": [{"section": i.get("section"), "quote": i.get("quote")} for i in row.get("evidence") or []]})
     counts = {name: 0 for name in ("resolved", "partially_resolved", "unresolved", "unable_to_verify")}
     for outcome in outcomes:
         counts[PUBLIC_STATUS[outcome["status"]]] += 1
     baseline = BASELINE.get() or {}
-    return {**counts, "new_issues": new,
+    # How the points add up. recovered: the earlier deductions of the findings settled in this scan, each counted once (a finding that is
+    # settled is not in the next baseline). adjusted: what is left, e.g. an unresolved finding the new reading graded differently.
+    before = sum(float(f.get("points") or 0.0) for f in findings)
+    recovered = sum(float(o.get("points") or 0.0) for o in outcomes if o["status"] == "addressed")
+    added = sum(r["points"] for r in new_rows)
+    return {**counts, "new_issues": new, "new": new,
+            "points": {"before": round(before, 2), "recovered": round(recovered, 2), "new": round(added, 2), "now": round(lost_now, 2),
+                       "adjusted": round(lost_now - (before - recovered + added), 2)},
             "baseline": {key: baseline.get(key) for key in ("run_id", "created_at", "similarity")} if baseline else None,
             "findings": [{"label": o["label"], "severity": o["severity"], "status": PUBLIC_STATUS[o["status"]],
-                          "origin": "carried_over" if o["status"] == "carried" else "previous_scan", "quotes": o.get("quotes") or []}
+                          "origin": "carried_over" if o["status"] == "carried" else "previous_scan", "quotes": o.get("quotes") or [],
+                          "points": o.get("points"), "reworded": bool(o.get("reworded"))}
                          for o in outcomes],
             "newly_detected": new_rows}
 
@@ -249,7 +305,7 @@ def _located(sections, located) -> List[Dict[str, str]]:
 
 
 def _brief(finding) -> Dict[str, Any]:
-    return {"label": finding["label"], "severity": finding["severity"]}
+    return {"label": finding["label"], "severity": finding["severity"], "points": finding.get("points")}
 
 
 def _carry(flow, sections, finding, located, full_check, v7_scan) -> bool:
