@@ -103,6 +103,12 @@ def scan_requests(scan_id=None):
     return sum(_requests.get(scan_id or scan_context.get(), {}).values())
 
 
+def answer_counts():
+    """What this scan asked the AI and what it took from saved answers, for the saved report: two scans of one paper that differ can be
+    told apart by how many answers were asked fresh (a fresh answer is the one place a result can change)."""
+    return {"asked": scan_requests(), "reused": _reused[scan_context.get()]}
+
+
 def budget_left():
     return SCAN_REQUEST_BUDGET - scan_requests() - _reused[scan_context.get()]   # a saved answer costs the budget what it first cost
 

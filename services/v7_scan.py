@@ -1166,6 +1166,8 @@ def assemble_flow(sections, ml_pairs):
         index_a = raw.get("index_a", position)
         index_b = raw.get("index_b", index_a + 1)
         scores = raw.get("scores")
+        if scores:   # the model's ratings to 4 places: the same rounding the saved-verdict key uses, so a rating that differs from one run to the next only in its last digits shows the AI the same words and finds the same saved verdict (2026-12-19)
+            scores = {key: round(value, 4) if isinstance(value, float) else value for key, value in scores.items()}
         applicable = numeric_applicable(*figure_windows(sections, index_a, index_b)) if scores else False
         # Numbers & data applies when both WHOLE sections hold figures; `numeric_applicable` says whether the model saw them.
         figures = numeric_applicable(sections[index_a]["text"] or "", sections[index_b]["text"] or "") if scores else False
@@ -2304,6 +2306,7 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
         unverified = [{"pair_order": p["order"], "section_a": p["section_a"], "section_b": p["section_b"], **item}
                       for p in flow for item in ((p["explanation"] or {}).get("unverified") or [])]
         review_status["unverified"] = len(unverified)
+        review_status["answers"] = gemini.answer_counts()
         if carry_outcomes:   # a rescan: what became of each earlier finding, kept in the saved report (never changes the score)
             from services import carry_over as _carry_over
             review_status["rescan"] = _carry_over.summary(carry_outcomes, flow, sections)
