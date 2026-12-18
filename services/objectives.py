@@ -33,6 +33,16 @@ _SENTENCE_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9(])")   # not on ":", so "The
 # Where an objective is looked for when no section is headed as the objectives, best first. The abstract comes last: it is
 # compared with the objectives, so it should not become them unless nothing else states the aim.
 _ROLE_ORDER = {"objectives": 0, "introduction": 1, "body": 2, "literature": 3, "methodology": 4, "abstract": 5}
+NO_OBJECTIVE_NOTE = ("No objective could be found in this paper, so the pairings that compare the objective with the abstract, methodology, "
+                     "results, discussion and conclusion could not be evaluated, and no score is shown. State the objective and scan again.")
+
+
+def objective_missing(objective, roles) -> bool:
+    """True when the paper states no objective anywhere (no aim sentence found and no part with the objectives role). Such a paper has no
+    objective pairings to fail, so its score would rise only because the objective is missing (found 2026-12-18)."""
+    return not objective and "objectives" not in (roles or {}).values()
+
+
 ASSIGNABLE_ROLES = {"introduction", "body"}   # parts that may take the objectives role; any other role is kept
 MIN_WORDS = 8   # shorter "sentences" are headings or fragments, never the objective
 

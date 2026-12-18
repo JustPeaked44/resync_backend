@@ -209,7 +209,7 @@ def whole_percent(value):
     exact = round(value, 6)   # 94.99999999 is float noise
     whole = float(math.floor(exact + 0.5))
     return min(whole, PERFECT_SHOWN_BELOW) if whole >= 100 and exact < 100 else whole
-SCORING_VERSION = "scoring-2026-12-18"   # one Overall Score from the evaluated pairings; the four categories no longer have scores. Bump on every rule change.
+SCORING_VERSION = "scoring-2026-12-18.2"   # one Overall Score from the evaluated pairings; the four categories no longer have scores. Bump on every rule change.
 # History: scoring-2026-11-28 (statuses, rulebook, caps), scoring-2026-11-29 (review below 0.95, missing transition 0.5,
 # area = average of the neighbour rate and the far-apart rate), scoring-2026-11-29.2 (area = points / checks),
 # scoring-2026-11-29.3 (missing link = whole pair rated below 0.5, costs 0.5 in Context, Operational and Logical only),

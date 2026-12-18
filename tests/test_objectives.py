@@ -72,3 +72,11 @@ def test_with_no_part_free_to_take_the_role_nothing_is_reassigned():
     result = with_objective_role(paper, {"methodology": "methodology", "results": "results"})
     assert result["roles"] == {"methodology": "methodology", "results": "results"}
     assert result["objective"]["section"] == "methodology"            # the aim is still found and used by the AI review
+
+
+def test_a_paper_with_no_objective_is_not_scored_higher_for_lacking_one():
+    from services import objectives
+    assert objectives.objective_missing(None, {"abstract": "abstract", "methodology": "methodology"}) is True
+    assert objectives.objective_missing({"section": "introduction", "sentence": "This study aims to test X."}, {"introduction": "introduction"}) is False
+    assert objectives.objective_missing(None, {"objectives section": "objectives"}) is False   # a part headed as the objectives counts
+    assert "no score" in objectives.NO_OBJECTIVE_NOTE

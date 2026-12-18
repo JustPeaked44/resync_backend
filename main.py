@@ -1021,6 +1021,9 @@ async def _execute_scan_pipeline(
         from services import coverage as _coverage
         breakdown, verified_overall = _coverage.finalize(breakdown, manuscript_flow, review_status)
         no_verified_score, overall_score = verified_overall is None, verified_overall or 0.0
+    objective_missing = not selection_info["active"] and _objectives.objective_missing(paper_objective, section_roles)
+    if objective_missing:   # nothing to compare the rest of the paper with: not a pass, so no score (a missing aim must not raise it)
+        no_verified_score, overall_score = True, 0.0
     scoring_info = scoring_summary(manuscript_flow, breakdown, review_status)
     from services import gemini as _gemini
     scoring_info["limitations"] += _gemini.partly_read(sections)
@@ -1030,6 +1033,9 @@ async def _execute_scan_pipeline(
         # scoring-2026-12-15: one Overall Score from the evaluated pairings. The four categories label pairings and have no score.
         from services import overall_score as _overall
         scoring_info.update(_overall.summary(manuscript_flow, review_status))
+        if objective_missing:
+            scoring_info["coverage"] = dict(scoring_info["coverage"], state="incomplete",
+                                            notes=[_objectives.NO_OBJECTIVE_NOTE] + list(scoring_info["coverage"].get("notes") or []))
         recommendations = _overall.tie_recommendations(recommendations, scoring_info["ledger"])
         scoring_info["not_applicable_categories"] = {}
         scoring_info["score_cap"] = dict(scoring_info["score_cap"], note=f"Overall Score: {overall_score:g}%" if not no_verified_score
