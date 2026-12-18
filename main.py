@@ -15,6 +15,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional
 from fastapi import Depends, FastAPI, HTTPException, Query, Body, status, Header, File, UploadFile, Form, Request
 from fastapi.responses import JSONResponse
 import asyncio
+import functools
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, WithJsonSchema, field_serializer, field_validator, model_validator
 from dotenv import load_dotenv
@@ -94,6 +95,15 @@ supabase_url = os.getenv("SUPABASE_URL")
 
 from contextlib import asynccontextmanager
 from concurrent.futures import ThreadPoolExecutor
+
+# Two threads of their own for the checks every request starts with (who is calling) and for the status poll of a running scan.
+# The shared pool below has 4 threads, and a scan keeps them busy (reading the paper, the AI-text check, saved answers, database writes), so
+# a poll that had to wait behind them could pass the page's 20-second limit and show "lost the server" while the scan was fine (2026-12-18).
+_STATUS_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="resync-status")
+
+
+async def _on_status_thread(function, *args):
+    return await asyncio.get_running_loop().run_in_executor(_STATUS_EXECUTOR, functools.partial(function, *args))
 
 
 @asynccontextmanager
@@ -319,7 +329,7 @@ async def get_authenticated_user_id(authorization: Optional[str] = Header(None))
     user_resp = None
     for attempt in (1, 2):
         try:
-            user_resp = await asyncio.to_thread(db_client.auth.get_user, token)
+            user_resp = await _on_status_thread(db_client.auth.get_user, token)
             break
         except Exception as exc:
             if _is_login_rejection(exc):   # Supabase answered: this login is not valid
@@ -611,6 +621,8 @@ class RecommendationReport(BaseModel):
     problem: Optional[str] = Field(default=None, exclude_if=lambda value: value is None)
     why_it_matters: Optional[str] = Field(default=None, exclude_if=lambda value: value is None)
     action: Optional[str] = Field(default=None, exclude_if=lambda value: value is None)
+    # How the copy-ready text settles the problem, kept apart from the text itself (2026-12-18).
+    reason: Optional[str] = Field(default=None, exclude_if=lambda value: value is None)
     passages: Optional[List[Dict[str, Any]]] = Field(default=None, exclude_if=lambda value: value is None)
     recommended_revision: str
     recommendation_text: str
@@ -1655,7 +1667,7 @@ async def get_scan_status(
     db_client = DatabasePersistenceService.get_client()
 
     try:
-        run_resp = await asyncio.to_thread(
+        run_resp = await _on_status_thread(
             lambda: db_client
                 .table(RUN_TABLE)
                 .select(", ".join((RUN_ID, "user_id", RUN_STATUS, RUN_ERROR, RUN_RESULT, RUN_CREATED, "analysis_run_is_unlocked")))
@@ -1695,7 +1707,7 @@ async def get_scan_status(
             and analysis_run_id not in _active_scans
             and (datetime.now(timezone.utc) - PROCESS_START).total_seconds() >= INTERRUPTED_GRACE_SECONDS):
         await _mark_failed(analysis_run_id, INTERRUPTED_MESSAGE)
-        run_resp = await asyncio.to_thread(lambda: db_client.table(RUN_TABLE)
+        run_resp = await _on_status_thread(lambda: db_client.table(RUN_TABLE)
             .select(", ".join((RUN_ID, "user_id", RUN_STATUS, RUN_ERROR, RUN_RESULT, RUN_CREATED, "analysis_run_is_unlocked")))
             .eq(RUN_ID, analysis_run_id).execute())
         row = run_resp.data[0]

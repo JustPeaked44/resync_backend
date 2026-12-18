@@ -88,3 +88,38 @@ def test_the_version_problem_stays_when_only_one_of_the_three_statements_is_chan
     half[-1] = paper()[-1]                                            # the Finding Sheet keeps "Android 7.0"
     score, rows_after, _ = scan(half, {t for t, _ in AI_PROBLEMS}, previous=remembered(rows, first))
     assert len(rows_after) == 5 and score == 69.0                     # 7.0 against 8.0 is still one version problem: nothing is credited
+
+
+def _version_recommendations(secs):
+    flow = []
+    v7_scan.apply_version_conflicts(flow, secs)
+    return [rec for pair in flow for rec in (pair["explanation"] or {}).get("recommendations", [])]
+
+
+def test_every_version_recommendation_is_copy_ready_and_applying_them_all_settles_the_problem():
+    secs = paper()
+    recs = _version_recommendations(secs)
+    assert len(recs) == 2 and all(r["kind"] == "edit" for r in recs)            # the 7.0 sentence and the "9+" sentence
+    for rec in recs:
+        text = next(s for s in secs if s["name"] == rec["section"])["text"]
+        assert rec["original_sentence"] in text                                 # location: the exact sentence, in its section
+        revised = rec["recommended_revision"]
+        assert revised != rec["original_sentence"] and "8.0" in revised         # only the number the paper itself already states
+        assert "Nougat" not in revised                                          # the old version's codename is not left beside the new number
+        assert rec["reason"] and rec["reason"] not in revised                   # the explanation is kept apart from the text to copy
+        secs = [dict(s, text=s["text"].replace(rec["original_sentence"], revised)) if s["name"] == rec["section"] else s for s in secs]
+    assert _version_recommendations(secs) == []                                 # pasted in, the version problem is gone
+    assert scan(secs, {t for t, _ in AI_PROBLEMS})[0] == 74.0                   # the score gains exactly the 5 points of that problem
+
+
+def test_a_renamed_copy_with_other_sections_changed_still_carries_and_clears_the_same_problems():
+    """The file name is never used: only the quoted sentences are compared. The author saves the paper under another name, adds a front
+    section the first paper did not have and moves the sections around; the kept problems are still found by their sentences."""
+    first = paper()
+    _, rows, _ = scan(first, {t for t, _ in AI_PROBLEMS})
+    memory = remembered(rows, first)
+    other = paper(fixed=True)
+    other = [{"name": "value proposition", "text": "A new front section. It states no problem."}] + list(reversed(other))   # new section, new order
+    score, rows_after, outcomes = scan(other, set(), previous=memory)
+    assert sorted(o["status"] for o in outcomes) == ["addressed", "carried", "carried", "carried", "carried"]
+    assert len(rows_after) == 4 and score == 74.0

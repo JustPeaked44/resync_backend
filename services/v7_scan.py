@@ -1760,6 +1760,24 @@ def minimum_versions(sections, roles=None):
     return found
 
 
+def _version_in(sentence, platform):
+    """The minimum version a sentence states for a platform, as it is written there ("8.0", "9"), or None."""
+    for match in _MIN_VERSION_RE.finditer(sentence):
+        if match.group(1).lower() == platform.lower():
+            return match.group(2)
+    return None
+
+
+def _with_version(sentence, platform, version):
+    """The sentence with the minimum version it states for the platform replaced by `version`; nothing else changes."""
+    for match in _MIN_VERSION_RE.finditer(sentence):
+        if match.group(1).lower() == platform.lower():
+            tail = sentence[match.end(2):]
+            codename = re.match(r"\s*\([^)]*\)", tail)   # "(Nougat)" names the old version: it would be wrong beside the new number
+            return sentence[:match.start(2)] + version + (tail[codename.end():] if codename else tail)
+    return None
+
+
 def apply_version_conflicts(flow, sections, roles=None):
     """One quoted finding in Numbers & data for each platform whose lowest version is stated differently (profile proof_v1).
     A fixed rule, so it is the same on every scan: the AI found this on one run and lost it on the next (audit of 2026-12-11)."""
@@ -1787,10 +1805,29 @@ def apply_version_conflicts(flow, sections, roles=None):
                 **({"within": True} if sides[0][0] == sides[1][0] else {})})
         explanation["reference_list"].append({"section": sections[sides[0][0]]["name"], "sentence": sides[0][1]})
         fix = f"Use one minimum {platform} version everywhere."
-        explanation["recommendations"].append({
-            "section": sections[sides[1][0]]["name"], "original_sentence": sides[1][1], "kind": "note", "recommended_revision": fix,
-            "action": fix, "issue": why, "category": "numeric",
-            "source": "Version check (fixed rule)"})
+        # Copy-ready (2026-12-18): the later sentence again, word for word, with only its version changed to the one the earlier sentence
+        # states. Which of the two is right is the author's decision, so the reason says so; no number is made up.
+        wanted = _version_in(sides[0][1], platform)
+        # every statement that names another version gets its own replacement, so applying them all settles the problem
+        targets, seen = [], set()
+        for index, sentence in [sides[1]] + [place for value, place in ordered if wanted and value != float(wanted)]:
+            if sentence not in seen and (index, sentence) != sides[0]:
+                seen.add(sentence)
+                targets.append((index, sentence))
+        for index, sentence in targets:
+            replaced = _with_version(sentence, platform, wanted) if wanted else None
+            if replaced and replaced != sentence:
+                explanation["recommendations"].append({
+                    "section": sections[index]["name"], "original_sentence": sentence, "kind": "edit", "recommended_revision": replaced,
+                    "action": fix, "issue": why, "category": "numeric",
+                    "reason": f'It states the same minimum {platform} version, {wanted}, as "{sections[sides[0][0]]["name"]}". If {wanted} is not the version your system '
+                              f'really supports, change the other sentences to the right one instead.',
+                    "source": "Version check (fixed rule)"})
+            elif index == sides[1][0] and sentence == sides[1][1]:
+                explanation["recommendations"].append({
+                    "section": sections[index]["name"], "original_sentence": sentence, "kind": "note", "recommended_revision": fix,
+                    "action": fix, "issue": why, "category": "numeric",
+                    "source": "Version check (fixed rule)"})
         explanation.setdefault("version_quotes", []).extend(place[1] for _, place in ordered)
         charge_dimension(explanation, "numeric_consistency", VERSION_SEVERITY)
         pair["numeric_applicable"] = True
@@ -2593,6 +2630,7 @@ def flatten_explanations(flow, sections=None):
                                     "problem": item.get("issue", ""),
                                     "why_it_matters": WHY_IT_MATTERS["add" if add else category],
                                     "action": action,
+                                    **({"reason": item["reason"]} if item.get("reason") else {}),   # how the copy-ready text settles the problem
                                     "passages": passages,
                                     "recommended_revision": revision, "recommendation_text": revision,
                                     "recommendation_priority": "High" if score < 50 else "Medium" if score < 70 else "Low",
