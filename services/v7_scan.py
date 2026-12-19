@@ -2307,9 +2307,10 @@ async def explain_flow(sections, flow, roles=None, full_check_task=None, whole_p
                       for p in flow for item in ((p["explanation"] or {}).get("unverified") or [])]
         review_status["unverified"] = len(unverified)
         review_status["answers"] = gemini.answer_counts()
-        if carry_outcomes:   # a rescan: what became of each earlier finding, kept in the saved report (never changes the score)
-            from services import carry_over as _carry_over
-            review_status["rescan"] = _carry_over.summary(carry_outcomes, flow, sections)
+        if carry_outcomes:   # a rescan: main turns this into review_status["rescan"] once the pairings are scored (never changes the score)
+            # The account of the points needs each pairing's final verdict, which exists only after manuscript_score has run. Built here it
+            # saw every pairing as "not evaluated": no points lost, and no new issue could ever be counted (found by replaying real revisions).
+            review_status["_carry_outcomes"] = carry_outcomes
         if strict:
             review_status["not_selected"] = sum(bool(p.get("not_selected")) for p in flow)
             review_status["rejected_quotes"] = [{"pair_order": p["order"], "section_a": p["section_a"], "section_b": p["section_b"], **item}

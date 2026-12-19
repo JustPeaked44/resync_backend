@@ -1043,6 +1043,9 @@ async def _execute_scan_pipeline(
     # Every stated aim and where it was found (Methodology, Results/Discussion, Conclusion): the basis of the objective check.
     pairing_info["objective_trace"] = _objective_trace.public_trace(_objective_trace.trace(sections, section_roles, paper_objective))
     review_status = (ai_synthesis or {}).get("review_status")
+    carried = (review_status or {}).pop("_carry_outcomes", None)
+    if carried:   # a rescan: how each earlier finding stands and how the points add up, from the same final verdicts as the score
+        review_status["rescan"] = _carry_over.summary(carried, manuscript_flow, sections)
     no_verified_score = False
     if _profiles.enabled("coverage_v1"):                     # candidate profile, OFF by default: a number and a state per area
         from services import coverage as _coverage
