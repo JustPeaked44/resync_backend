@@ -6,6 +6,7 @@ import uuid
 import logging
 import re
 import binascii
+from urllib.parse import quote
 from copy import deepcopy
 from html import unescape
 from collections import defaultdict, deque
@@ -36,6 +37,7 @@ from services.notification import NotificationDeliveryService
 from services.credits import credits_service
 from services import payment_gateway
 from services.payments import payment_service, PaymentError
+from services.templates import template_service, TemplateError
 from services.scoring import compute_citation_integrity
 from services.section_cache import SectionCache
 from services import template_check
@@ -2297,6 +2299,68 @@ async def check_template_upload(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Send a template file or a Google Docs link.")
     reason = await asyncio.to_thread(template_check.template_refusal, data, name)
     return TemplateCheckResponse(is_template=reason is None, reason=reason)
+
+
+class TemplateChanges(BaseModel):
+    name: Optional[str] = None
+    department: Optional[str] = None
+    institution: Optional[str] = None
+
+
+@app.exception_handler(TemplateError)
+async def _template_refused(request, exc):
+    return JSONResponse(status_code=exc.status, content={"detail": str(exc)})
+
+
+def _template_id(value: str) -> str:
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="This template was not found. It may have been deleted.")
+
+
+@app.get("/api/templates", summary="My saved templates", tags=["Templates"])
+async def list_saved_templates(authenticated_user_id: str = Depends(get_authenticated_user_id)):
+    return {"items": await template_service.list_for_user(authenticated_user_id)}
+
+
+@app.post("/api/templates", status_code=status.HTTP_201_CREATED, summary="Save a template under a name", tags=["Templates"],
+          description="Keeps the uploaded file exactly as it is, with its name, department, institution and the headings the web app read from it. Saving never replaces another template.")
+async def save_template(
+    file: UploadFile = File(..., description="Template (.docx or .txt), as uploaded"),
+    name: str = Form(...),
+    department: Optional[str] = Form(None),
+    institution: Optional[str] = Form(None),
+    chapters: str = Form("[]", description="JSON: [{title, sections: [..]}]"),
+    authenticated_user_id: str = Depends(get_authenticated_user_id),
+):
+    data = await _read_upload(file, template_check.TOO_LARGE_MESSAGE)
+    try:
+        parsed = json.loads(chapters)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="The template's headings could not be read.")
+    return await template_service.create(authenticated_user_id, name=name, department=department, institution=institution,
+                                         file_name=file.filename or "template.docx", data=bytes(data), chapters=parsed)
+
+
+@app.patch("/api/templates/{template_id}", summary="Rename a saved template or change its department or institution", tags=["Templates"])
+async def change_saved_template(template_id: str, body: TemplateChanges, authenticated_user_id: str = Depends(get_authenticated_user_id)):
+    return await template_service.update(authenticated_user_id, _template_id(template_id), body.model_dump(exclude_unset=True))
+
+
+@app.delete("/api/templates/{template_id}", summary="Delete a saved template (reports that used it are not changed)", tags=["Templates"])
+async def delete_saved_template(template_id: str, authenticated_user_id: str = Depends(get_authenticated_user_id)):
+    await template_service.delete(authenticated_user_id, _template_id(template_id))
+    return {"deleted": True}
+
+
+@app.get("/api/templates/{template_id}/file", summary="The saved template file, exactly as uploaded", tags=["Templates"])
+async def saved_template_file(template_id: str, authenticated_user_id: str = Depends(get_authenticated_user_id)):
+    from fastapi.responses import Response
+    data, content_type, file_name = await template_service.file(authenticated_user_id, _template_id(template_id))
+    return Response(content=data, media_type=content_type, headers={
+        "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": f"inline; filename*=UTF-8''{quote(file_name)}"})
 
 
 def _template_headings(template_toc: Optional[str]) -> List[str]:
